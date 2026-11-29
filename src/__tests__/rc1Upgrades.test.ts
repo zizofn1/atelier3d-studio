@@ -33,7 +33,7 @@ function makeMod(partial: Partial<ModuleInstance> = {}): ModuleInstance {
   };
 }
 
-describe('v1.0.0-rc.1 — Rendu 2K, façade Bois/Vitrée, auto-coupe ciblée, sens porte & najia_copie', () => {
+describe('v1.0.0 — Rendu 2K, façade Bois/Vitrée, auto-coupe ciblée, sens porte & najia_copie', () => {
   it('calcule correctement la configuration Rendu Photo 2K (bureau vs mobile/iPad + clamp MSAA)', () => {
     expect(computeStudioRenderConfig(false, 16)).toEqual({
       widthPx: 2560,
@@ -176,11 +176,11 @@ describe('v1.0.0-rc.1 — Rendu 2K, façade Bois/Vitrée, auto-coupe ciblée, se
     ).toBe(true);
   });
 
-  it('expose la version v1.0.0-rc.1 et conserve najia.atelier3d.json intact face à najia_copie.atelier3d.json', () => {
+  it('expose la version v1.0.0 et conserve najia.atelier3d.json intact face à najia_copie.atelier3d.json', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8'));
-    expect(pkg.version).toBe('1.0.0-rc.1');
-    expect(APP_VERSION).toBe('1.0.0-rc.1');
-    expect(APP_VERSION_BADGE).toBe('v1.0.0-rc.1');
+    expect(pkg.version).toBe('1.0.0');
+    expect(APP_VERSION).toBe('1.0.0');
+    expect(APP_VERSION_BADGE).toBe('v1.0.0');
 
     const origPath = path.resolve(process.cwd(), 'najia.atelier3d.json');
     const copyPath = path.resolve(process.cwd(), 'najia_copie.atelier3d.json');

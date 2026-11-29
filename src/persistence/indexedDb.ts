@@ -9,6 +9,7 @@ const DB_NAME = 'atelier3d_projects';
 const DB_VERSION = 1;
 const STORE_NAME = 'projects';
 const LAST_PROJECT_STORAGE_KEY = 'atelier3d_last_project_id';
+const PROJECT_MIRROR_STORAGE_KEY = 'atelier3d_project_mirror_v1';
 
 interface AtelierDBSchema extends DBSchema {
   projects: {
@@ -22,6 +23,48 @@ interface AtelierDBSchema extends DBSchema {
 
 const memoryFallback = new Map<string, SavedProjectRecord>();
 let dbPromise: Promise<IDBPDatabase<AtelierDBSchema>> | null = null;
+
+function readProjectMirror(): Map<string, SavedProjectRecord> {
+  const result = new Map<string, SavedProjectRecord>();
+  try {
+    if (typeof localStorage === 'undefined') return result;
+    const raw = localStorage.getItem(PROJECT_MIRROR_STORAGE_KEY);
+    if (!raw) return result;
+    const records = JSON.parse(raw) as SavedProjectRecord[];
+    if (!Array.isArray(records)) return result;
+    for (const record of records) {
+      if (record?.id && record?.document) result.set(record.id, record);
+    }
+  } catch {
+    // Ignore corrupt private-mode or legacy mirror data.
+  }
+  return result;
+}
+
+function writeProjectMirror(records: Map<string, SavedProjectRecord>): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(
+        PROJECT_MIRROR_STORAGE_KEY,
+        JSON.stringify(Array.from(records.values()))
+      );
+    }
+  } catch {
+    // IndexedDB remains the primary durable store.
+  }
+}
+
+function mirrorRecord(record: SavedProjectRecord): void {
+  const records = readProjectMirror();
+  records.set(record.id, record);
+  writeProjectMirror(records);
+}
+
+function removeMirroredRecord(id: string): void {
+  const records = readProjectMirror();
+  records.delete(id);
+  writeProjectMirror(records);
+}
 
 function isIndexedDbSupported(): boolean {
   try {
@@ -105,6 +148,7 @@ export function resetInMemoryProjectStore(): void {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(LAST_PROJECT_STORAGE_KEY);
+      localStorage.removeItem(PROJECT_MIRROR_STORAGE_KEY);
     }
   } catch {
     // Ignore
@@ -116,24 +160,33 @@ export async function listProjects(): Promise<SavedProjectRecord[]> {
   if (db) {
     try {
       const all = await db.getAll(STORE_NAME);
-      return sortByNewest(all);
+      const records = new Map(readProjectMirror());
+      for (const record of all) records.set(record.id, record);
+      writeProjectMirror(records);
+      return sortByNewest(Array.from(records.values()));
     } catch {
       // Fallback below
     }
   }
-  return sortByNewest(Array.from(memoryFallback.values()));
+  const records = new Map(readProjectMirror());
+  for (const record of memoryFallback.values()) records.set(record.id, record);
+  return sortByNewest(Array.from(records.values()));
 }
 
 export async function getProject(id: string): Promise<SavedProjectRecord | null> {
   const db = await getDb();
   if (db) {
     try {
-      return (await db.get(STORE_NAME, id)) ?? null;
+      const record = (await db.get(STORE_NAME, id)) ?? null;
+      if (record) {
+        mirrorRecord(record);
+        return record;
+      }
     } catch {
       // Fallback below
     }
   }
-  return memoryFallback.get(id) ?? null;
+  return memoryFallback.get(id) ?? readProjectMirror().get(id) ?? null;
 }
 
 export async function saveProject(
@@ -150,6 +203,7 @@ export async function saveProject(
   if (db) {
     try {
       await db.put(STORE_NAME, record);
+      mirrorRecord(record);
       writeLastProjectId(record.id);
       return record;
     } catch {
@@ -158,6 +212,7 @@ export async function saveProject(
   }
 
   memoryFallback.set(record.id, record);
+  mirrorRecord(record);
   writeLastProjectId(record.id);
   return record;
 }
@@ -201,6 +256,7 @@ export async function deleteProject(id: string): Promise<void> {
   if (db) {
     try {
       await db.delete(STORE_NAME, id);
+      removeMirroredRecord(id);
       clearLastProjectId(id);
       memoryFallback.delete(id);
       return;
@@ -209,6 +265,7 @@ export async function deleteProject(id: string): Promise<void> {
     }
   }
   memoryFallback.delete(id);
+  removeMirroredRecord(id);
   clearLastProjectId(id);
 }
 

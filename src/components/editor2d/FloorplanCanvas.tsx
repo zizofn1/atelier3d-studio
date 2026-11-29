@@ -32,26 +32,13 @@ import { pauseHistory, resumeHistory, useProjectStore } from '@/store/useProject
 import { useUIStore } from '@/store/useUIStore';
 import { formatDim, roundMm } from '@/utils/units';
 import { CollisionWarningsBanner, SnapGuidesSvg } from './SnapGuidesOverlay';
+import {
+  DEFAULT_FLOORPLAN_VIEW,
+  snapFloorplanValue,
+  type FloorplanViewTransform,
+} from './floorplanUtils';
 
 type RoomShapePreset = 'rect' | 'l' | 'u';
-
-interface ViewTransform {
-  minX: number;
-  minZ: number;
-  width: number;
-  height: number;
-}
-
-const DEFAULT_VIEW: ViewTransform = {
-  minX: -500,
-  minZ: -500,
-  width: 5000,
-  height: 4400,
-};
-
-function snapValue(val: number, step: number): number {
-  return Math.round(val / step) * step;
-}
 
 export function FloorplanCanvas() {
   const doc = useProjectStore((s) => s.document);
@@ -102,10 +89,10 @@ export function FloorplanCanvas() {
     dist: number;
     midClientX: number;
     midClientY: number;
-    startView: ViewTransform;
+    startView: FloorplanViewTransform;
   } | null>(null);
 
-  const [view, setView] = useState<ViewTransform>(DEFAULT_VIEW);
+  const [view, setView] = useState<FloorplanViewTransform>(DEFAULT_FLOORPLAN_VIEW);
   const [snapGrid, setSnapGrid] = useState(true);
   const [orthoLock, setOrthoLock] = useState(true);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
@@ -133,7 +120,7 @@ export function FloorplanCanvas() {
 
   // Active drag state
   const dragRef = useRef<
-    | { kind: 'pan'; startClientX: number; startClientY: number; startView: ViewTransform }
+    | { kind: 'pan'; startClientX: number; startClientY: number; startView: FloorplanViewTransform }
     | {
         kind: 'module';
         moduleId: string;
@@ -214,7 +201,7 @@ export function FloorplanCanvas() {
 
   const fitViewToProject = useCallback(() => {
     if (doc.walls.length === 0 && doc.modules.length === 0) {
-      setView(DEFAULT_VIEW);
+      setView(DEFAULT_FLOORPLAN_VIEW);
       return;
     }
     const b = computeRoomBounds(doc.walls, true);
@@ -378,8 +365,8 @@ export function FloorplanCanvas() {
       }
 
       if (snapGrid) {
-        x = snapValue(x, 50);
-        z = snapValue(z, 50);
+        x = snapFloorplanValue(x, 50);
+        z = snapFloorplanValue(z, 50);
       }
 
       // 2. Orthogonal / 45° angle lock relative to anchor
@@ -396,9 +383,9 @@ export function FloorplanCanvas() {
             x = Math.round(anchor[0] + Math.cos(nearest) * dist);
             z = Math.round(anchor[1] + Math.sin(nearest) * dist);
             if (snapGrid && Math.abs(Math.sin(nearest)) < 0.01) {
-              x = snapValue(x, 50);
+              x = snapFloorplanValue(x, 50);
             } else if (snapGrid && Math.abs(Math.cos(nearest)) < 0.01) {
-              z = snapValue(z, 50);
+              z = snapFloorplanValue(z, 50);
             }
             isOrtho = true;
           }
@@ -520,8 +507,8 @@ export function FloorplanCanvas() {
 
   const placeUtilityAt = useCallback(
     (kind: RoomUtilityKind, worldPt: [number, number]) => {
-      let xMm = snapGrid ? snapValue(worldPt[0], 50) : worldPt[0];
-      let zMm = snapGrid ? snapValue(worldPt[1], 50) : worldPt[1];
+      let xMm = snapGrid ? snapFloorplanValue(worldPt[0], 50) : worldPt[0];
+      let zMm = snapGrid ? snapFloorplanValue(worldPt[1], 50) : worldPt[1];
       let wallId: string | undefined;
 
       // Snap electrical/plumbing points to nearest wall if reasonably close
@@ -771,8 +758,8 @@ export function FloorplanCanvas() {
         pauseHistory();
         drag.moved = true;
       }
-      const rawX = snapGrid ? snapValue(worldPt[0] - drag.offsetX, 10) : worldPt[0] - drag.offsetX;
-      const rawZ = snapGrid ? snapValue(worldPt[1] - drag.offsetZ, 10) : worldPt[1] - drag.offsetZ;
+      const rawX = snapGrid ? snapFloorplanValue(worldPt[0] - drag.offsetX, 10) : worldPt[0] - drag.offsetX;
+      const rawZ = snapGrid ? snapFloorplanValue(worldPt[1] - drag.offsetZ, 10) : worldPt[1] - drag.offsetZ;
       const snapped = snapModulePosition(
         { ...mod, xMm: rawX, zMm: rawZ },
         doc.walls,
@@ -797,8 +784,8 @@ export function FloorplanCanvas() {
         pauseHistory();
         drag.moved = true;
       }
-      const rawX = snapGrid ? snapValue(worldPt[0] - drag.offsetX, 10) : worldPt[0] - drag.offsetX;
-      const rawZ = snapGrid ? snapValue(worldPt[1] - drag.offsetZ, 10) : worldPt[1] - drag.offsetZ;
+      const rawX = snapGrid ? snapFloorplanValue(worldPt[0] - drag.offsetX, 10) : worldPt[0] - drag.offsetX;
+      const rawZ = snapGrid ? snapFloorplanValue(worldPt[1] - drag.offsetZ, 10) : worldPt[1] - drag.offsetZ;
       const freeOverride = useUIStore.getState().freePlacementMode || e.altKey;
       const snapped = snapPropPosition(
         { ...prop, xMm: rawX, zMm: rawZ },
@@ -898,7 +885,7 @@ export function FloorplanCanvas() {
         drag.moved = true;
       }
       const snappedPt: [number, number] = snapGrid
-        ? [snapValue(worldPt[0], 50), snapValue(worldPt[1], 50)]
+        ? [snapFloorplanValue(worldPt[0], 50), snapFloorplanValue(worldPt[1], 50)]
         : worldPt;
       for (const target of drag.wallIds) {
         updateWall(target.id, { [target.endpoint]: snappedPt });
@@ -926,8 +913,8 @@ export function FloorplanCanvas() {
         drag.moved = true;
       }
       updateUtility(drag.utilityId, {
-        xMm: snapGrid ? snapValue(worldPt[0], 25) : worldPt[0],
-        zMm: snapGrid ? snapValue(worldPt[1], 25) : worldPt[1],
+        xMm: snapGrid ? snapFloorplanValue(worldPt[0], 25) : worldPt[0],
+        zMm: snapGrid ? snapFloorplanValue(worldPt[1], 25) : worldPt[1],
       });
     } else if (drag.kind === 'spot') {
       if (!drag.moved) {
@@ -940,14 +927,14 @@ export function FloorplanCanvas() {
         moveCeilingSpotsBatch(
           drag.initialPositions.map((p) => ({
             id: p.id,
-            xMm: snapGrid ? snapValue(p.xMm + dx, 25) : Math.round(p.xMm + dx),
-            zMm: snapGrid ? snapValue(p.zMm + dz, 25) : Math.round(p.zMm + dz),
+            xMm: snapGrid ? snapFloorplanValue(p.xMm + dx, 25) : Math.round(p.xMm + dx),
+            zMm: snapGrid ? snapFloorplanValue(p.zMm + dz, 25) : Math.round(p.zMm + dz),
           }))
         );
       } else {
         updateCeilingSpot(drag.spotId, {
-          xMm: snapGrid ? snapValue(worldPt[0], 25) : Math.round(worldPt[0]),
-          zMm: snapGrid ? snapValue(worldPt[1], 25) : Math.round(worldPt[1]),
+          xMm: snapGrid ? snapFloorplanValue(worldPt[0], 25) : Math.round(worldPt[0]),
+          zMm: snapGrid ? snapFloorplanValue(worldPt[1], 25) : Math.round(worldPt[1]),
         });
       }
     }
