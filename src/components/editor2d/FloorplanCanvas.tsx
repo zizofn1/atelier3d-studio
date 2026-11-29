@@ -212,7 +212,7 @@ export function FloorplanCanvas() {
       width: Math.max(2600, Math.round(b.widthMm + pad * 2)),
       height: Math.max(2200, Math.round(b.depthMm + pad * 2)),
     });
-  }, [doc.walls, doc.modules, doc.utilities]);
+  }, [doc.walls, doc.modules]);
 
   // Refit whenever a different project is loaded
   const lastProjectIdRef = useRef<string>(doc.id);
@@ -308,8 +308,11 @@ export function FloorplanCanvas() {
     selectedId,
     selectedIds,
     selectedKind,
+    doc.walls,
+    doc.ceilingHeightMm,
     doc.modules,
     doc.props,
+    markUserOriented,
     updateModule,
     removeModule,
     removeModulesBatch,
@@ -437,7 +440,17 @@ export function FloorplanCanvas() {
         uEnd: number
       ): boolean => {
         for (const mod of doc.modules) {
-          if (!testYOverlap(mod.yMm, mod.heightMm, defaultSill, defaultH, 2)) continue;
+          if (
+            !testYOverlap(
+              mod.yMm,
+              mod.yMm + mod.heightMm,
+              defaultSill,
+              defaultSill + defaultH,
+              2
+            ).overlaps
+          ) {
+            continue;
+          }
           const mp = projectModuleToWall(wm, mod);
           const nearWall =
             mp.dMinMm <= wm.wall.thicknessMm / 2 + 120 &&
@@ -559,13 +572,14 @@ export function FloorplanCanvas() {
 
   // Safety cleanup: resume Zundo history if FloorplanCanvas unmounts mid-drag
   useEffect(() => {
+    const pointers = activePointersRef.current;
     return () => {
       const drag = dragRef.current;
       if (drag && 'moved' in drag && drag.moved) {
         resumeHistory();
       }
       dragRef.current = null;
-      activePointersRef.current.clear();
+      pointers.clear();
       pinchStartRef.current = null;
     };
   }, []);
@@ -665,16 +679,27 @@ export function FloorplanCanvas() {
       return;
     }
 
-    // Clicked empty background in select mode -> prepare marquee box selection (or clear on click)
+    // Clicked empty background in select mode:
+    // - On touchscreens, 1-finger drag pans smoothly (2-finger pinch zooms/pans).
+    // - On mouse/pen, drag starts rectangular marquee selection (or clears on click).
     if (e.target === svgRef.current) {
-      dragRef.current = {
-        kind: 'marquee',
-        startX: worldPt[0],
-        startZ: worldPt[1],
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        active: false,
-      };
+      if (e.pointerType === 'touch') {
+        dragRef.current = {
+          kind: 'pan',
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          startView: { ...view },
+        };
+      } else {
+        dragRef.current = {
+          kind: 'marquee',
+          startX: worldPt[0],
+          startZ: worldPt[1],
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          active: false,
+        };
+      }
       captureSvgPointer(e.pointerId);
     }
   };

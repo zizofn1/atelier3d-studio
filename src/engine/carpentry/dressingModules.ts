@@ -396,12 +396,16 @@ export function generateDressingModule(
       );
       panels.push(...div.panels);
 
-      const shelvesPerBay = Math.max(0, Math.ceil(module.shelfCount / numBays));
-      for (const bay of div.bays) {
+      const totalShelves = Math.max(0, Math.round(module.shelfCount));
+      const baseShelves = Math.floor(totalShelves / div.bays.length);
+      const extraShelves = totalShelves % div.bays.length;
+      for (let b = 0; b < div.bays.length; b++) {
+        const bay = div.bays[b];
+        const bayShelves = baseShelves + (b < extraShelves ? 1 : 0);
         const shelves = buildShelves({
           counter,
           params,
-          shelfCount: shelvesPerBay,
+          shelfCount: bayShelves,
           bayCenterXMm: bay.centerX,
           bayInnerWidthMm: bay.innerW,
           yMinMm: carcass.yInnerBottom,

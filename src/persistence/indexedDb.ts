@@ -9,7 +9,44 @@ const DB_NAME = 'atelier3d_projects';
 const DB_VERSION = 1;
 const STORE_NAME = 'projects';
 const LAST_PROJECT_STORAGE_KEY = 'atelier3d_last_project_id';
-const PROJECT_MIRROR_STORAGE_KEY = 'atelier3d_project_mirror_v1';
+const LEGACY_PROJECT_MIRROR_STORAGE_KEY = 'atelier3d_project_mirror_v1';
+export const PROJECT_MIRROR_KEY_PREFIX = 'atelier3d_mirror_';
+
+export type StorageWarningKind = 'mirror_quota' | 'indexeddb_unavailable' | null;
+
+let currentStorageWarning: StorageWarningKind = null;
+const storageWarningListeners = new Set<(warning: StorageWarningKind) => void>();
+
+export function getStorageWarning(): StorageWarningKind {
+  return currentStorageWarning;
+}
+
+export function clearStorageWarning(): void {
+  if (currentStorageWarning !== null) {
+    currentStorageWarning = null;
+    for (const listener of storageWarningListeners) {
+      listener(null);
+    }
+  }
+}
+
+export function subscribeStorageWarning(
+  listener: (warning: StorageWarningKind) => void
+): () => void {
+  storageWarningListeners.add(listener);
+  return () => {
+    storageWarningListeners.delete(listener);
+  };
+}
+
+function reportStorageWarning(kind: Exclude<StorageWarningKind, null>): void {
+  if (currentStorageWarning !== kind) {
+    currentStorageWarning = kind;
+    for (const listener of storageWarningListeners) {
+      listener(kind);
+    }
+  }
+}
 
 interface AtelierDBSchema extends DBSchema {
   projects: {
@@ -22,48 +59,96 @@ interface AtelierDBSchema extends DBSchema {
 }
 
 const memoryFallback = new Map<string, SavedProjectRecord>();
-let dbPromise: Promise<IDBPDatabase<AtelierDBSchema>> | null = null;
+let dbPromise: Promise<IDBPDatabase<AtelierDBSchema> | null> | null = null;
 
-function readProjectMirror(): Map<string, SavedProjectRecord> {
+function mirrorKeyFor(id: string): string {
+  return `${PROJECT_MIRROR_KEY_PREFIX}${id}`;
+}
+
+function parseMirroredRecord(raw: string, key: string): SavedProjectRecord | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<SavedProjectRecord> | null;
+    if (!parsed || typeof parsed.id !== 'string' || !parsed.document) {
+      return null;
+    }
+    const thumb =
+      typeof parsed.thumbnailDataUrl === 'string' && parsed.thumbnailDataUrl.length > 0
+        ? parsed.thumbnailDataUrl
+        : generateThumbnailDataUrl(parsed.document);
+    return {
+      id: parsed.id,
+      name: parsed.name ?? parsed.document.name,
+      createdAt: parsed.createdAt ?? parsed.document.createdAt,
+      updatedAt: parsed.updatedAt ?? parsed.document.updatedAt,
+      moduleCount: parsed.moduleCount ?? parsed.document.modules.length,
+      wallCount: parsed.wallCount ?? parsed.document.walls.length,
+      thumbnailDataUrl: thumb,
+      document: parsed.document,
+    };
+  } catch (err) {
+    console.warn(`[Atelier3D] Clé mirror localStorage corrompue ignorée (${key}) :`, err);
+    return null;
+  }
+}
+
+function readSingleMirroredProject(id: string): SavedProjectRecord | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const key = mirrorKeyFor(id);
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    return parseMirroredRecord(raw, key);
+  } catch (err) {
+    console.warn('[Atelier3D] Lecture mirror localStorage impossible :', err);
+    return null;
+  }
+}
+
+function readAllMirroredProjects(): Map<string, SavedProjectRecord> {
   const result = new Map<string, SavedProjectRecord>();
   try {
     if (typeof localStorage === 'undefined') return result;
-    const raw = localStorage.getItem(PROJECT_MIRROR_STORAGE_KEY);
-    if (!raw) return result;
-    const records = JSON.parse(raw) as SavedProjectRecord[];
-    if (!Array.isArray(records)) return result;
-    for (const record of records) {
-      if (record?.id && record?.document) result.set(record.id, record);
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(PROJECT_MIRROR_KEY_PREFIX)) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const record = parseMirroredRecord(raw, key);
+      if (record) {
+        result.set(record.id, record);
+      }
     }
-  } catch {
-    // Ignore corrupt private-mode or legacy mirror data.
+  } catch (err) {
+    console.warn('[Atelier3D] Parcours mirror localStorage impossible :', err);
   }
   return result;
 }
 
-function writeProjectMirror(records: Map<string, SavedProjectRecord>): void {
+function writeMirroredRecord(record: SavedProjectRecord): boolean {
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(
-        PROJECT_MIRROR_STORAGE_KEY,
-        JSON.stringify(Array.from(records.values()))
-      );
-    }
-  } catch {
-    // IndexedDB remains the primary durable store.
+    if (typeof localStorage === 'undefined') return false;
+    // Exclude thumbnailDataUrl from localStorage mirror to save quota and main-thread time
+    const mirrorPayload: SavedProjectRecord = {
+      ...record,
+      thumbnailDataUrl: '',
+    };
+    localStorage.setItem(mirrorKeyFor(record.id), JSON.stringify(mirrorPayload));
+    return true;
+  } catch (err) {
+    console.warn(`[Atelier3D] Échec d'écriture du mirror localStorage pour ${record.id} :`, err);
+    reportStorageWarning('mirror_quota');
+    return false;
   }
 }
 
-function mirrorRecord(record: SavedProjectRecord): void {
-  const records = readProjectMirror();
-  records.set(record.id, record);
-  writeProjectMirror(records);
-}
-
 function removeMirroredRecord(id: string): void {
-  const records = readProjectMirror();
-  records.delete(id);
-  writeProjectMirror(records);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(mirrorKeyFor(id));
+    }
+  } catch (err) {
+    console.warn(`[Atelier3D] Échec de suppression du mirror localStorage pour ${id} :`, err);
+  }
 }
 
 function isIndexedDbSupported(): boolean {
@@ -76,6 +161,7 @@ function isIndexedDbSupported(): boolean {
 
 async function getDb(): Promise<IDBPDatabase<AtelierDBSchema> | null> {
   if (!isIndexedDbSupported()) {
+    reportStorageWarning('indexeddb_unavailable');
     return null;
   }
   if (!dbPromise) {
@@ -86,9 +172,16 @@ async function getDb(): Promise<IDBPDatabase<AtelierDBSchema> | null> {
           store.createIndex('updatedAt', 'updatedAt');
         }
       },
-    }).catch(() => null as unknown as IDBPDatabase<AtelierDBSchema>);
+    }).catch((err) => {
+      console.warn('[Atelier3D] IndexedDB indisponible :', err);
+      reportStorageWarning('indexeddb_unavailable');
+      return null;
+    });
   }
   const db = await dbPromise;
+  if (!db) {
+    reportStorageWarning('indexeddb_unavailable');
+  }
   return db ?? null;
 }
 
@@ -145,10 +238,22 @@ function sortByNewest(records: SavedProjectRecord[]): SavedProjectRecord[] {
 
 export function resetInMemoryProjectStore(): void {
   memoryFallback.clear();
+  dbPromise = null;
+  clearStorageWarning();
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(LAST_PROJECT_STORAGE_KEY);
-      localStorage.removeItem(PROJECT_MIRROR_STORAGE_KEY);
+      localStorage.removeItem(LEGACY_PROJECT_MIRROR_STORAGE_KEY);
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(PROJECT_MIRROR_KEY_PREFIX)) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        localStorage.removeItem(key);
+      }
     }
   } catch {
     // Ignore
@@ -160,16 +265,16 @@ export async function listProjects(): Promise<SavedProjectRecord[]> {
   if (db) {
     try {
       const all = await db.getAll(STORE_NAME);
-      const records = new Map(readProjectMirror());
-      for (const record of all) records.set(record.id, record);
-      writeProjectMirror(records);
-      return sortByNewest(Array.from(records.values()));
-    } catch {
-      // Fallback below
+      return sortByNewest(all);
+    } catch (err) {
+      console.warn('[Atelier3D] Lecture IndexedDB échouée, repli mirror :', err);
+      reportStorageWarning('indexeddb_unavailable');
     }
   }
-  const records = new Map(readProjectMirror());
-  for (const record of memoryFallback.values()) records.set(record.id, record);
+  const records = readAllMirroredProjects();
+  for (const record of memoryFallback.values()) {
+    records.set(record.id, record);
+  }
   return sortByNewest(Array.from(records.values()));
 }
 
@@ -177,16 +282,13 @@ export async function getProject(id: string): Promise<SavedProjectRecord | null>
   const db = await getDb();
   if (db) {
     try {
-      const record = (await db.get(STORE_NAME, id)) ?? null;
-      if (record) {
-        mirrorRecord(record);
-        return record;
-      }
-    } catch {
-      // Fallback below
+      return (await db.get(STORE_NAME, id)) ?? null;
+    } catch (err) {
+      console.warn(`[Atelier3D] Lecture IndexedDB échouée pour ${id}, repli mirror :`, err);
+      reportStorageWarning('indexeddb_unavailable');
     }
   }
-  return memoryFallback.get(id) ?? readProjectMirror().get(id) ?? null;
+  return memoryFallback.get(id) ?? readSingleMirroredProject(id) ?? null;
 }
 
 export async function saveProject(
@@ -203,16 +305,17 @@ export async function saveProject(
   if (db) {
     try {
       await db.put(STORE_NAME, record);
-      mirrorRecord(record);
+      writeMirroredRecord(record);
       writeLastProjectId(record.id);
       return record;
-    } catch {
-      // Fallback below
+    } catch (err) {
+      console.warn('[Atelier3D] Écriture IndexedDB échouée, repli mémoire/mirror :', err);
+      reportStorageWarning('indexeddb_unavailable');
     }
   }
 
   memoryFallback.set(record.id, record);
-  mirrorRecord(record);
+  writeMirroredRecord(record);
   writeLastProjectId(record.id);
   return record;
 }

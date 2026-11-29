@@ -45,12 +45,12 @@ describe('Correctifs Audit Packs 1–3 (C1, C2, C3, C5, C8)', () => {
     expect(placed.rotated).toBe(true);
     expect(placed.widthMm).toBe(800);
     expect(placed.heightMm).toBe(1900);
-    // Original top/bottom become left/right; original left/right become top/bottom
+    // True 90° CW rotation: left->top, top->right, right->bottom, bottom->left
     expect(placed.edges).toEqual({
       top: 'none',
+      right: '2',
       bottom: '2',
-      left: '2',
-      right: '0.4',
+      left: '0.4',
     });
 
     const verification = verifyNestingResult(result, config, pieces);

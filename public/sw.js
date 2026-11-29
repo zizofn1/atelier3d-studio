@@ -1,15 +1,14 @@
-/* Atelier3D Studio — Service Worker 100 % Hors-Ligne (PWA) */
+/* Atelier3D Studio — Service Worker PWA (Précache shell minimal + cache runtime plafonné) */
 const CACHE_NAME = 'atelier3d-pwa-v1';
+const RUNTIME_CACHE_NAME = 'atelier3d-runtime-v1';
+const MAX_RUNTIME_ENTRIES = 80;
+
 const PRECACHE_URLS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/icons/apple-touch-icon-180.png',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/fonts/DejaVuSans.ttf',
-  '/fonts/DejaVuSans-Bold.ttf',
-  '/env/atelier_daylight_1k.hdr'
+  '/icons/icon-192.png'
   /* __ATELIER_PRECACHE_MANIFEST__ */
 ];
 
@@ -19,12 +18,18 @@ function isImmutableStaticPath(pathname) {
   return IMMUTABLE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
 
+async function trimRuntimeCache(cache) {
+  const keys = await cache.keys();
+  if (keys.length <= MAX_RUNTIME_ENTRIES) return;
+  const excess = keys.length - MAX_RUNTIME_ENTRIES;
+  await Promise.all(keys.slice(0, excess).map((req) => cache.delete(req)));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
       .then(async (cache) => {
-        // Resilient per-asset precaching so a single network hiccup never blocks installation
         await Promise.allSettled(
           PRECACHE_URLS.map(async (url) => {
             const response = await fetch(url, { cache: 'reload' });
@@ -45,7 +50,11 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k.startsWith('atelier3d-pwa-') && k !== CACHE_NAME)
+            .filter(
+              (k) =>
+                (k.startsWith('atelier3d-pwa-') && k !== CACHE_NAME) ||
+                (k.startsWith('atelier3d-runtime-') && k !== RUNTIME_CACHE_NAME)
+            )
             .map((k) => caches.delete(k))
         )
       )
@@ -61,15 +70,20 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname === '/sw.js') return;
 
-  // 1. Immutable hashed bundles, PBR textures, HDRI, fonts & icons -> Cache-First
+  // 1. Immutable hashed bundles, PBR textures, HDRI, fonts & icons -> Cache-First (runtime cache capped)
   if (isImmutableStaticPath(url.pathname)) {
     event.respondWith(
-      caches.open(CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) return cached;
+      caches.open(CACHE_NAME).then(async (shellCache) => {
+        const fromShell = await shellCache.match(request);
+        if (fromShell) return fromShell;
+
+        const runtimeCache = await caches.open(RUNTIME_CACHE_NAME);
+        const fromRuntime = await runtimeCache.match(request);
+        if (fromRuntime) return fromRuntime;
+
         const response = await fetch(request);
         if (response && response.status === 200) {
-          void cache.put(request, response.clone());
+          void runtimeCache.put(request, response.clone()).then(() => trimRuntimeCache(runtimeCache));
         }
         return response;
       })

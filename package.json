@@ -1,7 +1,7 @@
 {
   "name": "atelier3d-studio",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite --configLoader native",
@@ -9,9 +9,10 @@
     "preview": "vite preview --configLoader native",
     "test": "vitest run --configLoader native",
     "test:watch": "vitest --configLoader native",
+    "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src --max-warnings=0",
-    "lint:fix": "eslint src --fix"
+    "lint": "eslint src e2e --max-warnings=0",
+    "lint:fix": "eslint src e2e --fix"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",

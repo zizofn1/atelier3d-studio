@@ -1,6 +1,7 @@
 import type { MaterialCategory, MaterialDef } from '@/types';
+import { convertCurrency } from '@/utils/currency';
 
-export const MATERIALS_CATALOG: MaterialDef[] = [
+const RAW_MATERIALS_CATALOG: MaterialDef[] = [
   // Mélaminé Bois (4)
   {
     id: 'chene-naturel',
@@ -405,6 +406,16 @@ export const MATERIALS_CATALOG: MaterialDef[] = [
     pricePerM2: { MAD: 180, EUR: 17, USD: 18 },
   },
 ];
+
+// Single source of truth for exchange rates: derive EUR & USD strictly from MAD via src/utils/currency.ts
+export const MATERIALS_CATALOG: MaterialDef[] = RAW_MATERIALS_CATALOG.map((mat) => ({
+  ...mat,
+  pricePerM2: {
+    MAD: mat.pricePerM2.MAD,
+    EUR: convertCurrency(mat.pricePerM2.MAD, 'MAD', 'EUR'),
+    USD: convertCurrency(mat.pricePerM2.MAD, 'MAD', 'USD'),
+  },
+}));
 
 export interface ColorSwatchDef {
   labelFr: string;

@@ -1,13 +1,25 @@
 import type { CeilingLightingConfig, CeilingSpotLight, WallSegment } from '@/types';
-import { computeRoomBounds, extractPrimaryRoomPolygon } from './wallMath';
+import {
+  analyzeWalls,
+  computeRoomBounds,
+  extractPrimaryRoomPolygon,
+  projectPointToWall,
+} from './wallMath';
 import { findSafeRoomInteriorPoint, isPointInPolygonXZ } from './cameraZones';
-import { analyzeWalls } from './wallMath';
 
 export const DEFAULT_SPOT_INTENSITY = 0.6;
 export const MIN_SPOT_INTENSITY = 0;
 export const MAX_SPOT_INTENSITY = 1.5;
 
 export type CeilingSpotPreset = 'grid_2x2' | 'center_1' | 'line_x' | 'line_z';
+
+/**
+ * Computes the vertical ceiling light position in meters, staying strictly below
+ * the ceiling slab even for low ceilings (e.g. 1800 mm -> 1.62 m).
+ */
+export function computeCeilingLightYM(ceilingHeightMm: number): number {
+  return Math.max(0.5, ceilingHeightMm * 0.001 - 0.18);
+}
 
 export function buildCeilingSpotPreset(
   walls: WallSegment[],
@@ -19,80 +31,99 @@ export function buildCeilingSpotPreset(
   const poly = extractPrimaryRoomPolygon(walls);
   const closedPoly = poly && poly.isClosed && poly.points.length >= 3 ? poly.points : null;
 
-  const clampInside = (x: number, z: number): [number, number] => {
-    const rx = Math.round(x);
-    const rz = Math.round(z);
-    if (!closedPoly || isPointInPolygonXZ({ x: rx, z: rz }, closedPoly)) {
-      return [rx, rz];
+  // Real wall clearance: keep spots strictly inside wall interior faces even in narrow rooms (e.g. 1200 mm)
+  const minDim = Math.max(100, Math.min(bounds.widthMm, bounds.depthMm));
+  const wallMarginMm = Math.min(220, Math.max(60, Math.round(minDim * 0.18)));
+
+  const isInsideWithMargin = (x: number, z: number): boolean => {
+    if (closedPoly && !isPointInPolygonXZ({ x, z }, closedPoly)) {
+      return false;
     }
-    // Pull halfway toward guaranteed safe interior point if an L/U room corner falls outside
-    const mx = Math.round((rx + safePt.x) / 2);
-    const mz = Math.round((rz + safePt.z) / 2);
-    if (isPointInPolygonXZ({ x: mx, z: mz }, closedPoly)) {
-      return [mx, mz];
+    for (const wm of wallMetrics) {
+      const proj = projectPointToWall(wm, { x, z });
+      const clearanceFromWallFace = proj.distanceToSegmentMm - wm.wall.thicknessMm / 2;
+      if (clearanceFromWallFace < wallMarginMm - 1) {
+        return false;
+      }
     }
-    return [Math.round(safePt.x), Math.round(safePt.z)];
+    return true;
+  };
+
+  const acceptCandidate = (
+    accepted: Array<[number, number]>,
+    rawX: number,
+    rawZ: number
+  ): void => {
+    const rx = Math.round(rawX);
+    const rz = Math.round(rawZ);
+    if (!isInsideWithMargin(rx, rz)) return;
+    // Reject duplicates / stacked spots closer than 120 mm
+    if (accepted.some(([ax, az]) => Math.hypot(ax - rx, az - rz) < 120)) return;
+    accepted.push([rx, rz]);
+  };
+
+  const toSpotLights = (coords: Array<[number, number]>): CeilingSpotLight[] => {
+    const finalCoords: Array<[number, number]> =
+      coords.length > 0 ? coords : [[Math.round(safePt.x), Math.round(safePt.z)]];
+    return finalCoords.map(([sx, sz], i) => ({
+      id: `spot-${i + 1}`,
+      labelFr: `Spot ${i + 1}`,
+      xMm: sx,
+      zMm: sz,
+      intensity: 1,
+      enabled: true,
+    }));
   };
 
   const cx = bounds.center.x;
   const cz = bounds.center.z;
-  const dx = Math.min(1100, Math.max(550, bounds.widthMm * 0.24));
-  const dz = Math.min(1000, Math.max(550, bounds.depthMm * 0.24));
+  const maxSafeDx = Math.max(0, bounds.widthMm / 2 - wallMarginMm - 10);
+  const maxSafeDz = Math.max(0, bounds.depthMm / 2 - wallMarginMm - 10);
+  const dx = Math.min(1100, maxSafeDx, Math.max(0, bounds.widthMm * 0.24));
+  const dz = Math.min(1000, maxSafeDz, Math.max(0, bounds.depthMm * 0.24));
 
   if (preset === 'center_1') {
-    const [sx, sz] = clampInside(cx, cz);
-    return [{ id: 'spot-1', labelFr: 'Spot 1', xMm: sx, zMm: sz, intensity: 1, enabled: true }];
+    const accepted: Array<[number, number]> = [];
+    acceptCandidate(accepted, cx, cz);
+    return toSpotLights(accepted);
   }
 
   if (preset === 'line_x') {
-    const step = Math.min(1100, Math.max(550, bounds.widthMm * 0.28));
-    const coords: Array<[number, number]> = [
-      clampInside(cx - step, cz),
-      clampInside(cx, cz),
-      clampInside(cx + step, cz),
-    ];
-    return coords.map(([sx, sz], i) => ({
-      id: `spot-${i + 1}`,
-      labelFr: `Spot ${i + 1}`,
-      xMm: sx,
-      zMm: sz,
-      intensity: 1,
-      enabled: true,
-    }));
+    const step = Math.min(1100, maxSafeDx, Math.max(0, bounds.widthMm * 0.28));
+    const accepted: Array<[number, number]> = [];
+    if (step >= 120) {
+      acceptCandidate(accepted, cx - step, cz);
+      acceptCandidate(accepted, cx, cz);
+      acceptCandidate(accepted, cx + step, cz);
+    } else {
+      acceptCandidate(accepted, cx, cz);
+    }
+    return toSpotLights(accepted);
   }
 
   if (preset === 'line_z') {
-    const step = Math.min(1100, Math.max(550, bounds.depthMm * 0.28));
-    const coords: Array<[number, number]> = [
-      clampInside(cx, cz - step),
-      clampInside(cx, cz),
-      clampInside(cx, cz + step),
-    ];
-    return coords.map(([sx, sz], i) => ({
-      id: `spot-${i + 1}`,
-      labelFr: `Spot ${i + 1}`,
-      xMm: sx,
-      zMm: sz,
-      intensity: 1,
-      enabled: true,
-    }));
+    const step = Math.min(1000, maxSafeDz, Math.max(0, bounds.depthMm * 0.28));
+    const accepted: Array<[number, number]> = [];
+    if (step >= 120) {
+      acceptCandidate(accepted, cx, cz - step);
+      acceptCandidate(accepted, cx, cz);
+      acceptCandidate(accepted, cx, cz + step);
+    } else {
+      acceptCandidate(accepted, cx, cz);
+    }
+    return toSpotLights(accepted);
   }
 
-  // Default 2x2 grid
-  const coords: Array<[number, number]> = [
-    clampInside(cx - dx, cz - dz),
-    clampInside(cx + dx, cz - dz),
-    clampInside(cx - dx, cz + dz),
-    clampInside(cx + dx, cz + dz),
-  ];
-  return coords.map(([sx, sz], i) => ({
-    id: `spot-${i + 1}`,
-    labelFr: `Spot ${i + 1}`,
-    xMm: sx,
-    zMm: sz,
-    intensity: 1,
-    enabled: true,
-  }));
+  // Default 2x2 grid: reject points outside L/U polygons instead of stacking them on safePt
+  const accepted: Array<[number, number]> = [];
+  const xOffsets = dx >= 120 ? [-dx, dx] : [0];
+  const zOffsets = dz >= 120 ? [-dz, dz] : [0];
+  for (const oz of zOffsets) {
+    for (const ox of xOffsets) {
+      acceptCandidate(accepted, cx + ox, cz + oz);
+    }
+  }
+  return toSpotLights(accepted);
 }
 
 export function resolveCeilingLighting(

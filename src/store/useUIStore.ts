@@ -155,13 +155,22 @@ export interface UIStoreState {
   setShortcutsHelpOpen: (open: boolean) => void;
 }
 
-const isInitialWideScreen =
-  typeof window === 'undefined' ? true : window.innerWidth >= 1024;
+import { DESKTOP_MIN_WIDTH_PX } from '@/utils/useFormFactor';
+
+export function resolveInitialViewMode(widthPx: number): ViewMode {
+  if (widthPx < 768) return 'plan2d';
+  if (widthPx < DESKTOP_MIN_WIDTH_PX) return 'plan2d';
+  return 'split';
+}
+
+const initialViewportWidth =
+  typeof window === 'undefined' ? DESKTOP_MIN_WIDTH_PX : window.innerWidth;
+const isInitialWideScreen = initialViewportWidth >= DESKTOP_MIN_WIDTH_PX;
 const initialThemePref = loadStoredThemePreference();
 const initialResolvedTheme = applyThemeToDom(initialThemePref);
 
 export const useUIStore = create<UIStoreState>()((set) => ({
-  viewMode: 'split',
+  viewMode: resolveInitialViewMode(initialViewportWidth),
   activeWorkspaceTab: 'conception',
   displayUnit: 'mm',
   selectedId: null,

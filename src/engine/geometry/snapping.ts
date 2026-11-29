@@ -24,6 +24,7 @@ import {
 } from './wallMath';
 import { findSafeRoomInteriorPoint, isPointInPolygonXZ } from './cameraZones';
 import { moduleToOBB2D, testOBBOverlap2D, testYOverlap } from './collision';
+import { computeColonneOvenNicheMm } from '@/engine/carpentry/nicheSpec';
 
 export interface SnapOptions {
   wallSnapThresholdMm?: number;
@@ -814,7 +815,15 @@ export function findInteriorSpawnPosition(
   }): boolean => {
     const candObb = moduleToOBB2D(cand);
     for (const existing of doc.modules) {
-      if (!testYOverlap(cand.yMm, cand.heightMm, existing.yMm, existing.heightMm, 2)) {
+      if (
+        !testYOverlap(
+          cand.yMm,
+          cand.yMm + cand.heightMm,
+          existing.yMm,
+          existing.yMm + existing.heightMm,
+          2
+        ).overlaps
+      ) {
         continue;
       }
       const res = testOBBOverlap2D(candObb, moduleToOBB2D(existing));
@@ -826,7 +835,17 @@ export function findInteriorSpawnPosition(
   const overlapsOpeningOnWall = (wm: WallMetrics, uMin: number, uMax: number): boolean => {
     for (const op of doc.openings) {
       if (op.wallId !== wm.wall.id) continue;
-      if (!testYOverlap(yMm, heightMm, op.sillHeightMm, op.heightMm, 2)) continue;
+      if (
+        !testYOverlap(
+          yMm,
+          yMm + heightMm,
+          op.sillHeightMm,
+          op.sillHeightMm + op.heightMm,
+          2
+        ).overlaps
+      ) {
+        continue;
+      }
       const opStart = op.offsetFromStartMm;
       const opEnd = opStart + op.widthMm;
       if (Math.min(uMax, opEnd) - Math.max(uMin, opStart) > 10) {
@@ -1027,12 +1046,23 @@ export function snapPropPosition(
       }
     }
     if (bestHost) {
-      const nicheY =
-        bestHost.type === 'colonne'
-          ? candidate.type === 'micro_ondes'
-            ? Math.min(ceilingHeightMm - candidate.heightMm, 1465)
-            : 840
-          : Math.max(100, bestHost.yMm + bestHost.heightMm - candidate.heightMm - 18);
+      let nicheY: number;
+      if (bestHost.type === 'colonne') {
+        const plinthMm = bestHost.overrides?.plinthHeightMm ?? 100;
+        const boardT = bestHost.overrides?.boardThickness ?? 18;
+        const niche = computeColonneOvenNicheMm(
+          bestHost.heightMm,
+          plinthMm,
+          bestHost.hasPlinth !== false,
+          boardT
+        );
+        nicheY =
+          candidate.type === 'micro_ondes'
+            ? Math.min(ceilingHeightMm - candidate.heightMm, bestHost.yMm + niche.yMicrowaveBottomMm)
+            : bestHost.yMm + niche.yOvenBottomMm;
+      } else {
+        nicheY = Math.max(100, bestHost.yMm + bestHost.heightMm - candidate.heightMm - 18);
+      }
       return {
         xMm: Math.round(bestHost.xMm),
         yMm: Math.round(nicheY),
@@ -1320,21 +1350,32 @@ export function computeMultiModuleSpacingMoves(
   }
   const useX = maxX - minX >= maxZ - minZ;
 
+  const extentAlongX = (m: ModuleInstance): number => {
+    const { axisX, axisZ } = getModuleAxes2D(m.rotationYRad);
+    return Math.abs(axisX.x) * m.widthMm + Math.abs(axisZ.x) * m.depthMm;
+  };
+  const extentAlongZ = (m: ModuleInstance): number => {
+    const { axisX, axisZ } = getModuleAxes2D(m.rotationYRad);
+    return Math.abs(axisX.z) * m.widthMm + Math.abs(axisZ.z) * m.depthMm;
+  };
+
   if (useX) {
     const sorted = [...modules].sort((a, b) => a.xMm - b.xMm);
-    let cursor = sorted[0].xMm - sorted[0].widthMm / 2;
+    let cursor = sorted[0].xMm - extentAlongX(sorted[0]) / 2;
     return sorted.map((m) => {
-      const nextX = Math.round(cursor + m.widthMm / 2);
-      cursor += m.widthMm + safeGap;
+      const span = extentAlongX(m);
+      const nextX = Math.round(cursor + span / 2);
+      cursor += span + safeGap;
       return { id: m.id, xMm: nextX, zMm: m.zMm };
     });
   }
 
   const sorted = [...modules].sort((a, b) => a.zMm - b.zMm);
-  let cursor = sorted[0].zMm - sorted[0].widthMm / 2;
+  let cursor = sorted[0].zMm - extentAlongZ(sorted[0]) / 2;
   return sorted.map((m) => {
-    const nextZ = Math.round(cursor + m.widthMm / 2);
-    cursor += m.widthMm + safeGap;
+    const span = extentAlongZ(m);
+    const nextZ = Math.round(cursor + span / 2);
+    cursor += span + safeGap;
     return { id: m.id, xMm: m.xMm, zMm: nextZ };
   });
 }

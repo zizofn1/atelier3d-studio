@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CarpentryParams, HandleStyle, ModuleInstance, ModuleOutput, PanelSpec } from '@/types';
 import { resolveParams } from '@/engine/carpentry';
+import { computeColonneOvenNicheMm } from '@/engine/carpentry/nicheSpec';
 import {
   analyzeWalls,
   shouldCutawayWallAttachedItem,
@@ -330,6 +331,19 @@ function PanelHandleMesh({
   handleStyle,
   handleVerticalPlacement = 'top',
 }: HandleMeshProps) {
+  const isDoor = panel.role === 'porte';
+  const w = panel.widthMm * MM;
+  const h = panel.heightMm * MM;
+  const barLen = isDoor ? Math.min(0.18, h * 0.45) : Math.min(0.22, w * 0.45);
+  const needsBarGeo =
+    handleStyle === 'bar' &&
+    (panel.role === 'porte' || panel.role === 'tiroir_facade') &&
+    !(panel.role === 'porte' && !panel.animationMeta && panel.nameFr.toLowerCase().includes('fixe'));
+  const barGeo = useMemo(
+    () => (needsBarGeo ? getMergedBarHandleGeometry(barLen) : null),
+    [needsBarGeo, barLen]
+  );
+
   if (handleStyle === 'push') return null;
   if (panel.role !== 'porte' && panel.role !== 'tiroir_facade') return null;
   // Never mount a handle onto a fixed blind corner filler panel
@@ -337,8 +351,6 @@ function PanelHandleMesh({
     return null;
   }
 
-  const w = panel.widthMm * MM;
-  const h = panel.heightMm * MM;
   const t = panel.thicknessMm * MM;
   const zFront = t / 2 + 0.012;
 
@@ -354,7 +366,6 @@ function PanelHandleMesh({
   // Position handle near opening edge for doors (bottom for upper cabinets, top/ergonomic for base), or top for drawers
   let hx = 0;
   let hy = 0;
-  const isDoor = panel.role === 'porte';
   if (isDoor) {
     const isLeft = panel.animationMeta?.kind === 'hinged_left';
     const isSliding = panel.animationMeta?.kind === 'sliding';
@@ -389,8 +400,7 @@ function PanelHandleMesh({
   }
 
   // Merged 1-draw-call brushed metal bar handle + twin standoffs (P4)
-  const barLen = isDoor ? Math.min(0.18, h * 0.45) : Math.min(0.22, w * 0.45);
-  const barGeo = useMemo(() => getMergedBarHandleGeometry(barLen), [barLen]);
+  if (!barGeo) return null;
   return (
     <mesh
       position={[hx, hy, zFront]}
@@ -1050,7 +1060,13 @@ export function ParametricModuleMesh({
   const plinthH =
     module.hasPlinth === false ? 0 : Math.min(params.plinthHeightMm, Math.max(0, module.heightMm - 250));
   const innerSpanM = Math.max(0.12, (module.widthMm - params.boardThickness * 2) * MM);
-  const ovenCenterYM = (plinthH + 740 + 295) * MM;
+  const ovenNiche = computeColonneOvenNicheMm(
+    module.heightMm,
+    params.plinthHeightMm,
+    module.hasPlinth !== false,
+    params.boardThickness
+  );
+  const ovenCenterYM = (ovenNiche.yOvenBottomMm + ovenNiche.ovenHeightMm / 2) * MM;
   const ovenFrontZM = (module.depthMm / 2 - params.boardThickness * 0.45) * MM;
 
   const resolvePanelColorOverride = (panel: PanelSpec): string | undefined => {
@@ -1182,9 +1198,18 @@ export function ParametricModuleMesh({
           />
         ))}
 
-        {/* Chrome hanging rod (tringle penderie) with end brackets (culled when doors closed) */}
+        {/* Chrome hanging rod (tringle penderie) with end brackets (clamped strictly inside carcass) */}
         {showHangingRod && (
-          <group position={[0, Math.max(plinthH * MM + 0.9, (module.heightMm - 260) * MM), -0.02]}>
+          <group
+            position={[
+              0,
+              Math.max(
+                (plinthH + params.boardThickness + 40) * MM,
+                Math.min((module.heightMm - params.boardThickness - 40) * MM, (module.heightMm - 260) * MM)
+              ),
+              -0.02,
+            ]}
+          >
             <mesh rotation={[0, 0, Math.PI / 2]} material={SHARED_HANDLE_CHROME_MATERIAL}>
               <cylinderGeometry args={[0.013, 0.013, innerSpanM, 14]} />
             </mesh>

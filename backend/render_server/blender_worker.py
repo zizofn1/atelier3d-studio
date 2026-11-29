@@ -9,7 +9,7 @@ Why this makes renders 2x-5x faster:
   - Eliminates ~30-45s oneAPI / GPU kernel & OpenImageDenoise reload on every render
   - Keeps BVH, textures & upgraded PBR shaders warm in memory (use_persistent_data = True)
   - Caches geometry by sceneHash so changing camera angle or lights skips GLB import (0s!)
-  - Supports both Cycles Studio (16x MSAA equiv.) and EEVEE Express (~3-5s preview)
+  - Supports both Cycles Path Tracing and EEVEE Express Preview
 
 Protocol:
   - Reads JSON line commands from stdin:

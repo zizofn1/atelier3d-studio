@@ -11,8 +11,8 @@ Key visual & speed upgrades:
   - Procedural micro-roughness & micro-bump on tiles, countertops, brushed stainless & plaster
   - Architectural recessed ceiling spots (78 deg cone, 3100K) + 15 deg angled under-cabinet LEDs
   - Blender 5.x / 4.x Compositor (subtle FOG_GLOW on spots/LEDs + clean architectural color balance)
-  - Cycles Path Tracing with persistent data + 16x MSAA equivalent (Blackman-Harris + Lanczos)
-  - Blender 5.3 EEVEE Next ray-traced Express Preview (~3-5 seconds Full HD)
+  - Cycles Path Tracing with persistent data + adaptive sampling (Blackman-Harris + Lanczos)
+  - Blender EEVEE Express Preview (5-15s on first render depending on GPU/shader compile)
 """
 
 import json
@@ -117,7 +117,8 @@ def setup_compositor(scene, cfg: dict):
     Supports both Blender 5.x (compositing_node_group + NodeGroupOutput) and Blender 4.x.
     Never leaves an empty/unlinked compositor tree attached on error.
     """
-    enable_comp = bool(cfg.get("compositor", True))
+    aa_mode = str(cfg.get("aaMode", "aa16")).lower()
+    enable_comp = bool(cfg.get("compositor", True)) and aa_mode != "aa4"
     is_b5 = hasattr(scene, "compositing_node_group") and not hasattr(bpy.types, "CompositorNodeComposite")
 
     if not enable_comp:
@@ -269,24 +270,35 @@ def configure_render_quality(scene, cfg: dict):
     device_choice = configure_cycles_device(scene, str(cfg.get("device", "AUTO")).upper())
 
     if aa_mode == "aa4":
-        samples = int(cfg.get("samples", 32))
+        samples = int(cfg.get("samples", 24))
+        supersample = 1.0
+        adaptive_threshold = 0.045
+        min_samples = min(8, samples)
+    elif aa_mode == "aa16_ultra":
+        samples = int(cfg.get("samples", 80))
+        supersample = 1.15
+        adaptive_threshold = 0.018
+        min_samples = min(20, samples)
+    else:
+        # Default 'aa16': 40 SPP + 1.0x native res + Blackman-Harris + adaptive sampling
+        samples = int(cfg.get("samples", 40))
         supersample = 1.0
         adaptive_threshold = 0.03
-        min_samples = min(16, samples)
-    elif aa_mode == "aa16_ultra":
-        samples = int(cfg.get("samples", 160))
-        supersample = 1.5
-        adaptive_threshold = 0.01
-        min_samples = min(32, samples)
-    else:
-        # Default 'aa16': 80 SPP + 1.25x supersampling + Blackman-Harris + Lanczos (125 rays/px)
-        samples = int(cfg.get("samples", 80))
-        supersample = 1.25
-        adaptive_threshold = 0.018
-        min_samples = min(24, samples)
+        min_samples = min(12, samples)
+
+    # Never supersample above 1080p and hard-cap rendered pixels to 8.3M (4K native)
+    max_render_pixels = 3840 * 2160
+    if width * height > 1920 * 1080:
+        supersample = 1.0
 
     render_w = max(320, int(round(width * supersample)))
     render_h = max(240, int(round(height * supersample)))
+    if render_w * render_h > max_render_pixels:
+        scale = (max_render_pixels / (render_w * render_h)) ** 0.5
+        render_w = max(320, int(round(render_w * scale)))
+        render_h = max(240, int(round(render_h * scale)))
+        supersample = render_w / max(1, width)
+
     scene.render.resolution_x = render_w
     scene.render.resolution_y = render_h
 
@@ -301,17 +313,24 @@ def configure_render_quality(scene, cfg: dict):
 
     c.use_denoising = True
     try:
-        c.denoiser = "OPENIMAGEDENOISE"
+        c.denoiser = "OPTIX" if device_choice == "OPTIX" else "OPENIMAGEDENOISE"
+    except Exception:
+        try:
+            c.denoiser = "OPENIMAGEDENOISE"
+        except Exception:
+            pass
+    try:
         c.denoising_input_passes = "RGB_ALBEDO_NORMAL"
-        c.denoising_prefilter = "FAST" if aa_mode == "aa4" else "ACCURATE"
+        c.denoising_prefilter = "ACCURATE" if aa_mode == "aa16_ultra" else "FAST"
     except Exception:
         pass
 
-    c.max_bounces = 6
-    c.diffuse_bounces = 3
-    c.glossy_bounces = 3
-    c.transmission_bounces = 6
-    c.transparent_max_bounces = 6
+    c.max_bounces = 4
+    c.diffuse_bounces = 2
+    c.glossy_bounces = 2
+    c.transmission_bounces = 4 if aa_mode == "aa16_ultra" else 2
+    c.transparent_max_bounces = 4
+    c.volume_bounces = 0
     c.caustics_reflective = False
     c.caustics_refractive = False
     c.sample_clamp_direct = 10.0
@@ -319,9 +338,18 @@ def configure_render_quality(scene, cfg: dict):
     try:
         c.use_light_tree = True
         c.use_auto_tile = True
-        c.tile_size = 2048
+        c.tile_size = 512
     except Exception:
         pass
+
+    if cfg.get("benchmark"):
+        print(
+            f"[Atelier3D Benchmark] preset={aa_mode} spp={samples} "
+            f"render={render_w}x{render_h} out={width}x{height} "
+            f"prefilter={getattr(c, 'denoising_prefilter', 'N/A')} "
+            f"bounces=(diff={c.diffuse_bounces},trans={c.transmission_bounces})",
+            flush=True,
+        )
 
     return width, height, supersample, device_choice
 
@@ -331,12 +359,22 @@ def _inject_crevice_ao(nodes, links, bsdf, strength: float = 0.34, distance: flo
     Multiplies subtle contact Ambient Occlusion into Principled BSDF Base Color so
     cabinet door gaps, drawer seams, plinths and wall corners gain realistic depth.
     """
+    em_in = bsdf.inputs.get("Emission Strength")
+    if em_in and (em_in.is_linked or em_in.default_value > 0.25):
+        return
+    trans_in = bsdf.inputs.get("Transmission Weight") or bsdf.inputs.get("Transmission")
+    if trans_in and (trans_in.is_linked or trans_in.default_value > 0.1):
+        return
+    alpha_in = bsdf.inputs.get("Alpha")
+    if alpha_in and not alpha_in.is_linked and alpha_in.default_value < 0.55:
+        return
+
     bc_in = bsdf.inputs.get("Base Color")
     if not bc_in:
         return
 
     ao = nodes.new("ShaderNodeAmbientOcclusion")
-    ao.samples = 4
+    ao.samples = 1
     ao.inputs["Distance"].default_value = distance
 
     mix = nodes.new("ShaderNodeMix")

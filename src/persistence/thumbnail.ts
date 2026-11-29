@@ -89,6 +89,26 @@ function buildSvgThumbnailString(doc: ProjectDocument): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${THUMB_WIDTH}" height="${THUMB_HEIGHT}" viewBox="0 0 ${THUMB_WIDTH} ${THUMB_HEIGHT}"><rect width="${THUMB_WIDTH}" height="${THUMB_HEIGHT}" fill="#0f172a"/>${wallEls}${modEls}</svg>`;
 }
 
+/**
+ * Computes a center-crop source rectangle preserving the destination aspect ratio
+ * so 16:9 WebGL viewports are never horizontally squashed into 3:2 thumbnails.
+ */
+export function computeThumbnailCropRect(
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number
+): { sx: number; sy: number; sw: number; sh: number } {
+  const srcRatio = srcW / Math.max(1, srcH);
+  const dstRatio = dstW / Math.max(1, dstH);
+  if (srcRatio > dstRatio) {
+    const sw = srcH * dstRatio;
+    return { sx: (srcW - sw) / 2, sy: 0, sw, sh: srcH };
+  }
+  const sh = srcW / dstRatio;
+  return { sx: 0, sy: (srcH - sh) / 2, sw: srcW, sh };
+}
+
 export function generateThumbnailDataUrl(
   doc: ProjectDocument,
   webglCanvas?: HTMLCanvasElement | null
@@ -102,7 +122,23 @@ export function generateThumbnailDataUrl(
 
       if (ctx) {
         if (webglCanvas && webglCanvas.width > 0 && webglCanvas.height > 0) {
-          ctx.drawImage(webglCanvas, 0, 0, THUMB_WIDTH, THUMB_HEIGHT);
+          const crop = computeThumbnailCropRect(
+            webglCanvas.width,
+            webglCanvas.height,
+            THUMB_WIDTH,
+            THUMB_HEIGHT
+          );
+          ctx.drawImage(
+            webglCanvas,
+            crop.sx,
+            crop.sy,
+            crop.sw,
+            crop.sh,
+            0,
+            0,
+            THUMB_WIDTH,
+            THUMB_HEIGHT
+          );
           const png = offscreen.toDataURL('image/png');
           if (png && png.startsWith('data:image/')) {
             return png;

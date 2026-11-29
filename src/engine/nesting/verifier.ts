@@ -1,4 +1,5 @@
 import type { NestingConfig, NestingPieceInput, NestingRunResult } from '@/types';
+import { rotateEdges90CW } from '@/engine/devis/edgeRotation';
 import { roundMm } from '@/utils/units';
 
 export interface NestingVerificationReport {
@@ -75,14 +76,7 @@ export function verifyNestingResult(
               `Dimensions incohérentes pour la pièce ${p.pieceId} : placé ${p.widthMm}×${p.heightMm}, attendu ${expectedW}×${expectedH}.`
             );
           }
-          const expEdges = p.rotated
-            ? {
-                top: orig.edges.left,
-                bottom: orig.edges.right,
-                left: orig.edges.top,
-                right: orig.edges.bottom,
-              }
-            : orig.edges;
+          const expEdges = p.rotated ? rotateEdges90CW(orig.edges) : orig.edges;
           if (
             p.edges.top !== expEdges.top ||
             p.edges.bottom !== expEdges.bottom ||
@@ -105,10 +99,15 @@ export function verifyNestingResult(
             errorsFr.push(
               `Chevauchement détecté entre ${p.pieceId} et ${q.pieceId} sur la feuille ${sheet.sheetIndex + 1}.`
             );
-          } else if (Math.max(sepX, sepY) < kerf - TOL) {
-            errorsFr.push(
-              `Trait de scie insuffisant (${roundMm(Math.max(sepX, sepY), 2)} mm < ${kerf} mm) entre ${p.pieceId} et ${q.pieceId}.`
-            );
+          } else {
+            // Euclidean distance between nearest points (equals axis gap when overlapping on the other axis,
+            // and eliminates false kerf failures on diagonally separated rectangles)
+            const gapDist = Math.hypot(Math.max(0, sepX), Math.max(0, sepY));
+            if (gapDist < kerf - TOL) {
+              errorsFr.push(
+                `Trait de scie insuffisant (${roundMm(gapDist, 2)} mm < ${kerf} mm) entre ${p.pieceId} et ${q.pieceId}.`
+              );
+            }
           }
         }
 

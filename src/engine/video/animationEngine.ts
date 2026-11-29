@@ -321,8 +321,9 @@ export function evaluateFrameAt(
   }
 
   // 2. Evaluate Day <-> Night lighting & LED interpolation
+  const baseLedScale = baseLedEnabled ? 1 : 0;
   let lightingNightFactor = baseLightingPreset === 'nuit' ? 1 : 0;
-  let ledIntensityFactor = baseLedEnabled ? 1 : 0;
+  let ledIntensityFactor = baseLedScale;
 
   const lightEvents = config.events
     .filter((e): e is VideoLightingEvent => e.kind === 'lighting_transition')
@@ -332,7 +333,7 @@ export function evaluateFrameAt(
     // Before first lighting event, honor its starting preset
     const firstLight = lightEvents[0];
     lightingNightFactor = firstLight.fromPreset === 'nuit' ? 1 : 0;
-    ledIntensityFactor = firstLight.fromPreset === 'nuit' ? 1 : baseLedEnabled ? 0.35 : 0;
+    ledIntensityFactor = (firstLight.fromPreset === 'nuit' ? 1 : 0.35) * baseLedScale;
 
     for (const ev of lightEvents) {
       if (clampedT < ev.startSec) continue;
@@ -342,14 +343,17 @@ export function evaluateFrameAt(
       const toVal = ev.toPreset === 'nuit' ? 1 : 0;
       lightingNightFactor = fromVal + (toVal - fromVal) * eased;
 
-      const ledStart = ev.fromPreset === 'nuit' ? 1 : 0.25;
-      const ledTarget = ev.enableLedsAtEnd === false ? 0 : ev.toPreset === 'nuit' ? 1 : 0.45;
+      const ledStart = (ev.fromPreset === 'nuit' ? 1 : 0.35) * baseLedScale;
+      const ledTarget =
+        ev.enableLedsAtEnd === false
+          ? 0
+          : (ev.toPreset === 'nuit' ? 1 : 0.45) * baseLedScale;
       ledIntensityFactor = ledStart + (ledTarget - ledStart) * eased;
     }
   }
 
-  // Sun dips naturally toward golden hour as night factor crosses 0.5
-  const sunElevationFactor = clamp01(1 - lightingNightFactor * 0.92);
+  // Sun dips naturally to 0 at full night (1 = day, 0 = night)
+  const sunElevationFactor = clamp01(1 - lightingNightFactor);
 
   // 3. Evaluate staggered cabinet/prop assembly entrance
   const assemblyEvent = config.events.find(

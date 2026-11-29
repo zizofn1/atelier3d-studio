@@ -208,7 +208,7 @@ export function LeftCatalogPanel() {
   return (
     <aside
       data-testid="left-catalog-panel"
-      className="relative flex h-full w-76 shrink-0 flex-col border-r border-atelier-border bg-atelier-panel"
+      className="relative flex h-full w-[min(304px,85vw)] shrink-0 flex-col border-r border-atelier-border bg-atelier-panel"
     >
       {/* Header + Collapse Button */}
       <div className="flex items-center justify-between border-b border-atelier-border px-3 py-2">

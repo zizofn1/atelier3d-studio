@@ -4,7 +4,7 @@ import { selectProjectCollisions } from '@/store/selectors';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
 
-export function StatusBar() {
+export function StatusBar({ compact = false }: { compact?: boolean }) {
   const doc = useProjectStore((s) => s.document);
   const displayUnit = useUIStore((s) => s.displayUnit);
   const resolvedTheme = useUIStore((s) => s.resolvedTheme);
@@ -16,27 +16,29 @@ export function StatusBar() {
 
   return (
     <footer
-      data-testid="desktop-status-bar"
-      className="order-4 flex h-7 shrink-0 items-center justify-between border-t border-atelier-border bg-atelier-panel px-3 text-xs text-atelier-muted"
+      data-testid={compact ? 'mobile-status-bar' : 'desktop-status-bar'}
+      className="atelier-safe-bottom order-4 flex min-h-7 shrink-0 items-center justify-between border-t border-atelier-border bg-atelier-panel px-3 py-1 text-xs text-atelier-muted"
     >
-      <div className="flex items-center gap-3 tabular-nums">
+      <div className="flex items-center gap-2.5 truncate tabular-nums">
         <span>
           {doc.walls.length} {FR.viewport.wallsLabel.toLowerCase()} · {doc.modules.length}{' '}
           {FR.viewport.modulesLabel.toLowerCase()}
         </span>
         {collisions.length > 0 ? (
           <span className="inline-flex items-center gap-1 font-medium text-atelier-danger">
-            <AlertTriangle className="h-3.5 w-3.5" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>
               {collisions.length} collision{collisions.length > 1 ? 's' : ''}
             </span>
           </span>
         ) : (
-          <span className="text-atelier-success">Aucune collision</span>
+          <span className="text-atelier-success">OK</span>
         )}
-        <span className="hidden md:inline text-atelier-subtle">
-          · Unité : {displayUnit} · Plafond : {doc.ceilingHeightMm} mm
-        </span>
+        {!compact && (
+          <span className="hidden md:inline text-atelier-subtle">
+            · Unité : {displayUnit} · Plafond : {doc.ceilingHeightMm} mm
+          </span>
+        )}
       </div>
 
       <div className="flex items-center gap-2">
@@ -51,32 +53,38 @@ export function StatusBar() {
           ) : (
             <Moon className="h-3.5 w-3.5 text-atelier-accent-text" />
           )}
-          <span className="hidden sm:inline">
-            {resolvedTheme === 'clair' ? 'Clair' : 'Sombre'}
-          </span>
+          {!compact && (
+            <span className="hidden sm:inline">
+              {resolvedTheme === 'clair' ? 'Clair' : 'Sombre'}
+            </span>
+          )}
         </button>
 
-        <button
-          type="button"
-          data-testid="btn-command-palette"
-          onClick={() => setCommandPaletteOpen(true)}
-          title="Palette de commandes (Ctrl+K)"
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-atelier-muted hover:bg-atelier-surface hover:text-atelier-fg"
-        >
-          <Command className="h-3.5 w-3.5" />
-          <span>Ctrl+K</span>
-        </button>
+        {!compact && (
+          <>
+            <button
+              type="button"
+              data-testid="btn-command-palette"
+              onClick={() => setCommandPaletteOpen(true)}
+              title="Palette de commandes (Ctrl+K)"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-atelier-muted hover:bg-atelier-surface hover:text-atelier-fg"
+            >
+              <Command className="h-3.5 w-3.5" />
+              <span>Ctrl+K</span>
+            </button>
 
-        <button
-          type="button"
-          data-testid="btn-shortcuts-help"
-          onClick={() => setShortcutsHelpOpen(true)}
-          title="Aide & Raccourcis clavier (?)"
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-atelier-muted hover:bg-atelier-surface hover:text-atelier-fg"
-        >
-          <Keyboard className="h-3.5 w-3.5" />
-          <span>?</span>
-        </button>
+            <button
+              type="button"
+              data-testid="btn-shortcuts-help"
+              onClick={() => setShortcutsHelpOpen(true)}
+              title="Aide & Raccourcis clavier (?)"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-atelier-muted hover:bg-atelier-surface hover:text-atelier-fg"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+              <span>?</span>
+            </button>
+          </>
+        )}
       </div>
     </footer>
   );

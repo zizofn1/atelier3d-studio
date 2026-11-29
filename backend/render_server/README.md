@@ -1,11 +1,11 @@
-# Atelier3D Studio — Serveur de Rendu Photoréaliste (Blender Cycles)
+# Atelier3D Studio — Serveur de Rendu Photoréaliste (Blender Cycles & EEVEE)
 
-Ce microservice Python (**FastAPI + Blender Cycles Headless**) génère des rendus photo 2K/4K photoréalistes (vrai Path-Tracing, Global Illumination, ombres douces sur toutes les lumières, AgX, OpenImageDenoise + anti-aliasing équivalent **16× MSAA** par supersampling Lanczos + filtre Blackman-Harris).
+Ce microservice Python (**FastAPI + Blender Headless**) génère des rendus photo 2K/4K photoréalistes (vrai Path-Tracing Cycles, Global Illumination, ombres douces, AgX, OpenImageDenoise, filtre Blackman-Harris et supersampling Lanczos optionnel, plus un mode aperçu EEVEE).
 
-## 1. Installation sur votre Serveur Maison (Windows / PC Ultra 5 135U)
+## 1. Installation sur votre Serveur Maison (Windows / Linux / macOS)
 
-1. Téléchargez et installez **Blender 4.2 LTS** (gratuit) : https://www.blender.org/download/
-2. Installez **Python 3.10+** (avec « Add Python to PATH » coché).
+1. Téléchargez et installez **Blender 4.2 LTS** (ou supérieur) : https://www.blender.org/download/
+2. Installez **Python 3.10+** (avec « Add Python to PATH » coché sous Windows).
 3. Double-cliquez sur **`start_windows.bat`** (ou lancez dans un terminal) :
    ```powershell
    cd backend/render_server
@@ -18,19 +18,24 @@ Ce microservice Python (**FastAPI + Blender Cycles Headless**) génère des rend
 ## 2. Accès depuis Téléphone, Tablette & PC (Maison ou Internet)
 
 - **Sur le Wi-Fi de la maison** : utilisez l'IP locale du PC serveur, ex. `http://192.168.1.50:8787`, dans le panneau **« Rendu Pro (Cycles) »** de l'application (ou dans `.env` : `VITE_RENDER_SERVER_URL=http://192.168.1.50:8787`).
-- **Depuis l'extérieur (4G/5G / site Vercel en HTTPS)** : utilisez **Cloudflare Tunnel** (gratuit, HTTPS automatique, zéro port à ouvrir sur le routeur) :
+- **Depuis l'extérieur (4G/5G / site Vercel en HTTPS)** : utilisez **Cloudflare Tunnel** (HTTPS automatique, zéro port à ouvrir sur le routeur) :
   ```powershell
   cloudflared tunnel --url http://localhost:8787
   ```
-  Collez l'URL `https://xxxx.trycloudflare.com` (ou votre domaine fixe Cloudflare Tunnel) dans le champ **URL Serveur Cycles** de l'application !
+  Collez l'URL `https://xxxx.trycloudflare.com` dans le champ **URL Serveur Cycles** de l'application.
 
-## 3. Modes d'Anti-Aliasing disponibles
+## 3. Modes de rendu disponibles
 
-| Mode | Samples Cycles | Supersampling | Équivalence Anti-Aliasing |
-|---|---|---|---|
-| `aa4` (Rapide) | 64 SPP + Blackman-Harris | 1.0× | ~4×–8× MSAA + OIDN |
-| `aa16` (Défaut — 16× MSAA) | 128 SPP + Blackman-Harris | 1.5× (downscale Lanczos) | **Équivalent 16× MSAA** sur géométrie, reflets et ombres |
-| `aa16_ultra` (Studio Max) | 256 SPP + Blackman-Harris | 2.0× (downscale Lanczos) | **> 16× SSAA/MSAA** (qualité catalogue impression) |
+Les paramètres ci-dessous correspondent directement à `render_cycles.py` (Cycles est un moteur de path tracing adaptatif, sans MSAA matériel) :
+
+| Mode | Samples Cycles | Supersampling | Rebonds (diffus / transmission) | Débruiteur OIDN | Notes |
+|---|---|---|---|---|---|
+| `aa4` (Rapide) | 24 SPP + Blackman-Harris | 1.0× | 2 / 2 | FAST | Compositor Glare désactivé |
+| `aa16` (Défaut) | 40 SPP + Blackman-Harris | 1.0× | 2 / 2 | FAST | Équilibre rapidité / qualité |
+| `aa16_ultra` (Studio Max) | 80 SPP + Blackman-Harris | 1.15× (1.0× au-delà de la FHD, plafonné à 8,3 Mpx) | 2 / 4 | ACCURATE | Qualité finale avec downscale Lanczos |
+
+- **Aperçu EEVEE** : temps variable selon le matériel et la compilation initiale des shaders (compter environ 5–15 s au premier rendu).
+- **Cache de résultat persistant** : un même rendu (géométrie + configuration caméra/éclairage + version du moteur) est servi directement depuis le cache disque sans relancer Blender.
 
 ## 4. Déploiement Docker (Linux / VPS / Serveur Maison Docker)
 

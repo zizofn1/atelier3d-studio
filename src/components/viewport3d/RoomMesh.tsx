@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { ProjectDocument, RoomUtility, WallOpening } from '@/types';
@@ -6,6 +6,7 @@ import {
   analyzeWalls,
   computeRoomBounds,
   computeWall3DTrimMm,
+  computeWallMiterAlpha,
   computeWallPolygon2D,
   extractPrimaryRoomPolygon,
   findSafeRoomInteriorPoint,
@@ -180,30 +181,33 @@ function Wall3DMesh({
   const thicknessM = Math.max(0.02, wall.thicknessMm * MM);
   const stubHeightM = Math.min(CUTAWAY_STUB_HEIGHT_M, heightM);
 
-  // Apply non-90° miter slopes cleanly on extruded wall end vertices without distorting interior openings
-  const applyMiterSkew = (geo: THREE.BufferGeometry) => {
-    if (!miterLocal.startSlanted && !miterLocal.endSlanted) return;
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vz = pos.getZ(i);
-      const alpha = Math.max(0, Math.min(1, vz / thicknessM + 0.5));
-      if (miterLocal.startSlanted && Math.abs(vx - xStartM) <= 0.002) {
-        pos.setX(i, miterLocal.uStartNegZ + (miterLocal.uStartPosZ - miterLocal.uStartNegZ) * alpha);
-      } else if (miterLocal.endSlanted && Math.abs(vx - xEndM) <= 0.002) {
-        pos.setX(i, miterLocal.uEndNegZ + (miterLocal.uEndPosZ - miterLocal.uEndNegZ) * alpha);
-      }
-    }
-    pos.needsUpdate = true;
-    geo.computeVertexNormals();
-  };
-
-  // Determine which local Z side (+1 or -1) faces the room interior for baseboards & sills
-  const inwardLocalZSign = useMemo(() => {
+  // Determine which local Z side (+1 or -1) faces the room interior for baseboards, sills & 3D miters
+  const inwardLocalZSign: 1 | -1 = useMemo(() => {
     // Local +X is tangent (dx, dz)/len; local +Z is (-dz, dx)/len = leftNormal
     const dot = wm.inwardNormal.x * wm.leftNormal.x + wm.inwardNormal.z * wm.leftNormal.z;
     return dot >= 0 ? 1 : -1;
   }, [wm]);
+
+  // Apply non-90° miter slopes cleanly on extruded wall end vertices without distorting interior openings
+  const applyMiterSkew = useCallback(
+    (geo: THREE.BufferGeometry) => {
+      if (!miterLocal.startSlanted && !miterLocal.endSlanted) return;
+      const pos = geo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vz = pos.getZ(i);
+        const alpha = computeWallMiterAlpha(vz, thicknessM, inwardLocalZSign);
+        if (miterLocal.startSlanted && Math.abs(vx - xStartM) <= 0.002) {
+          pos.setX(i, miterLocal.uStartNegZ + (miterLocal.uStartPosZ - miterLocal.uStartNegZ) * alpha);
+        } else if (miterLocal.endSlanted && Math.abs(vx - xEndM) <= 0.002) {
+          pos.setX(i, miterLocal.uEndNegZ + (miterLocal.uEndPosZ - miterLocal.uEndNegZ) * alpha);
+        }
+      }
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+    },
+    [miterLocal, thicknessM, inwardLocalZSign, xStartM, xEndM]
+  );
 
   const wallGeo = useMemo(() => {
     const shape = new THREE.Shape();
@@ -239,7 +243,7 @@ function Wall3DMesh({
       geo.computeVertexNormals();
     }
     return geo;
-  }, [xStartM, xEndM, heightM, thicknessM, openings, miterLocal]);
+  }, [xStartM, xEndM, heightM, thicknessM, openings, miterLocal, applyMiterSkew]);
 
   // Low 150 mm stub geometry for cutaway state (respecting floor-level door openings)
   const stubGeo = useMemo(() => {
@@ -260,7 +264,7 @@ function Wall3DMesh({
       geo.computeVertexNormals();
     }
     return geo;
-  }, [xStartM, xEndM, stubHeightM, thicknessM, miterLocal]);
+  }, [xStartM, xEndM, stubHeightM, thicknessM, miterLocal, applyMiterSkew]);
 
   const wallEdgesGeo = useMemo(
     () => (showEdgeLines ? new THREE.EdgesGeometry(wallGeo, 28) : null),

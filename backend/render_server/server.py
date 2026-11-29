@@ -6,13 +6,14 @@ Run locally or on a 24/7 home server:
 
 Architecture:
   - Keeps ONE persistent headless Blender worker (blender_worker.py) warm in memory
-    so Blender startup & GPU oneAPI/OIDN kernels load ONCE (0s overhead per render!).
-  - Caches uploaded scene geometry by `sceneHash` so camera/lighting tweaks skip
-    GLB upload, glTF import, and BVH rebuild completely.
-  - Supports both Cycles Studio (16x MSAA equiv.) and Blender 5.3 EEVEE Express (~3-5s).
+    so Blender startup & GPU/OIDN kernels stay loaded between renders.
+  - Caches uploaded scene geometry by `sceneHash` and persists completed images on disk
+    by full render key (geometry + config + camera + lighting + engine version).
+  - Supports Cycles Path Tracing (adaptive SPP + Blackman-Harris + OIDN) and EEVEE preview.
 """
 
 import asyncio
+import hashlib
 import json
 import os
 import shutil
@@ -33,6 +34,10 @@ APP_DIR = Path(__file__).resolve().parent
 WORKER_SCRIPT = APP_DIR / "blender_worker.py"
 WORK_ROOT = Path(os.environ.get("ATELIER3D_WORK_DIR", tempfile.gettempdir())) / "atelier3d_renders"
 WORK_ROOT.mkdir(parents=True, exist_ok=True)
+RESULT_CACHE_DIR = WORK_ROOT / "result_cache"
+RESULT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+MAX_RESULT_CACHE_FILES = 64
+HARD_RENDER_TIMEOUT_SECONDS = 180.0
 
 API_KEY = os.environ.get("RENDER_API_KEY", "").strip()
 JOB_TTL_SECONDS = 1800  # Auto-clean old render files after 30 minutes
@@ -80,12 +85,66 @@ BLENDER_BIN = find_blender_executable()
 BLENDER_VERSION = detect_blender_version(BLENDER_BIN)
 
 
+def compute_result_cache_key(
+    scene_hash: Optional[str],
+    config: dict,
+    engine_version: Optional[str],
+) -> Optional[str]:
+    """Deterministic SHA-256 cache key covering geometry + full render/camera/lighting config + engine version."""
+    if not scene_hash:
+        return None
+    canonical = json.dumps(
+        {
+            "sceneHash": scene_hash,
+            "config": config,
+            "engineVersion": engine_version or "unknown",
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def lookup_cached_result(cache_key: Optional[str]) -> Optional[Path]:
+    if not cache_key:
+        return None
+    candidate = RESULT_CACHE_DIR / f"{cache_key}.png"
+    if candidate.exists() and candidate.stat().st_size > 0:
+        try:
+            os.utime(candidate, None)
+        except OSError:
+            pass
+        return candidate
+    return None
+
+
+def store_cached_result(cache_key: Optional[str], src_png: Path) -> None:
+    if not cache_key or not src_png.exists():
+        return
+    try:
+        dest = RESULT_CACHE_DIR / f"{cache_key}.png"
+        tmp = RESULT_CACHE_DIR / f".{cache_key}.{uuid.uuid4().hex[:6]}.tmp"
+        shutil.copy2(src_png, tmp)
+        tmp.replace(dest)
+        cached = sorted(
+            RESULT_CACHE_DIR.glob("*.png"),
+            key=lambda p: p.stat().st_mtime,
+        )
+        if len(cached) > MAX_RESULT_CACHE_FILES:
+            for old in cached[: len(cached) - MAX_RESULT_CACHE_FILES]:
+                old.unlink(missing_ok=True)
+    except Exception as exc:
+        print(f"[ResultCache] Sauvegarde ignorée : {exc}", flush=True)
+
+
 @dataclass
 class RenderJob:
     id: str
     work_dir: Path
     output_png: Path
     scene_hash: Optional[str] = None
+    result_cache_key: Optional[str] = None
     glb_path: Optional[Path] = None
     config: dict = field(default_factory=dict)
     status: str = "queued"  # queued | rendering | done | error
@@ -102,11 +161,13 @@ class RenderJob:
 
 
 class WarmBlenderWorker:
-    """Supervises one persistent warm Blender headless process for near-instant renders."""
+    """Supervises one persistent warm Blender headless process behind a FIFO queue."""
 
     def __init__(self):
         self.proc: Optional[asyncio.subprocess.Process] = None
         self.reader_task: Optional[asyncio.Task] = None
+        self.queue: Optional[asyncio.Queue[RenderJob]] = None
+        self.queue_task: Optional[asyncio.Task] = None
         self.ready_event = asyncio.Event()
         self.ready = False
         self.device = "AUTO"
@@ -115,6 +176,30 @@ class WarmBlenderWorker:
         self._active_done_future: Optional[asyncio.Future] = None
         self._lock = asyncio.Lock()
         self._boot_lock = asyncio.Lock()
+
+    def ensure_queue_running(self):
+        if self.queue is None:
+            self.queue = asyncio.Queue()
+        if self.queue_task is None or self.queue_task.done():
+            self.queue_task = asyncio.create_task(self._queue_loop())
+
+    async def enqueue(self, job: RenderJob):
+        self.ensure_queue_running()
+        assert self.queue is not None
+        await self.queue.put(job)
+
+    async def _queue_loop(self):
+        assert self.queue is not None
+        while True:
+            job = await self.queue.get()
+            try:
+                await self.execute(job)
+            except Exception as exc:
+                job.status = "error"
+                job.error = str(exc)
+                job.finished_at = time.time()
+            finally:
+                self.queue.task_done()
 
     async def start(self):
         async with self._boot_lock:
@@ -307,11 +392,22 @@ class WarmBlenderWorker:
                 self.proc.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
                 await self.proc.stdin.drain()
 
-                result = await self._active_done_future
+                try:
+                    result = await asyncio.wait_for(
+                        self._active_done_future,
+                        timeout=HARD_RENDER_TIMEOUT_SECONDS,
+                    )
+                except asyncio.TimeoutError:
+                    job.status = "error"
+                    job.error = "Délai maximal de rendu dépassé (timeout)."
+                    await self.kill_and_respawn()
+                    return
+
                 if job.cancelled or result.get("type") == "cancelled":
                     job.status = "error"
                     job.error = "Rendu annulé par l'utilisateur."
                 elif result.get("type") == "done" and job.output_png.exists():
+                    store_cached_result(job.result_cache_key, job.output_png)
                     job.status = "done"
                     job.progress_pct = 100
                     job.remaining_str = None
@@ -423,11 +519,36 @@ async def start_render(
     parsed_cfg["height"] = max(480, min(2160, int(parsed_cfg.get("height", 1080))))
 
     clean_hash = scene_hash.strip() or None
+    result_cache_key = compute_result_cache_key(clean_hash, parsed_cfg, BLENDER_VERSION)
     job_id = uuid.uuid4().hex[:12]
     job_dir = WORK_ROOT / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
     out_png = job_dir / "render.png"
     glb_path: Optional[Path] = None
+
+    # Persistent disk result cache hit: return immediately without invoking Blender
+    cached_png = lookup_cached_result(result_cache_key)
+    if cached_png is not None:
+        shutil.copy2(cached_png, out_png)
+        now = time.time()
+        job = RenderJob(
+            id=job_id,
+            work_dir=job_dir,
+            output_png=out_png,
+            scene_hash=clean_hash,
+            result_cache_key=result_cache_key,
+            config=parsed_cfg,
+            status="done",
+            progress_pct=100,
+            phase_fr="Rendu servi depuis le cache disque !",
+            created_at=now,
+            started_at=now,
+            finished_at=now,
+            device=worker.device,
+            cache_hit=True,
+        )
+        jobs[job_id] = job
+        return {"jobId": job_id, "status": job.status, "cacheHit": True}
 
     if scene is not None:
         content = await scene.read(MAX_UPLOAD_BYTES + 1)
@@ -454,12 +575,13 @@ async def start_render(
         work_dir=job_dir,
         output_png=out_png,
         scene_hash=clean_hash,
+        result_cache_key=result_cache_key,
         glb_path=glb_path,
         config=parsed_cfg,
         cache_hit=glb_path is None,
     )
     jobs[job_id] = job
-    asyncio.create_task(worker.execute(job))
+    await worker.enqueue(job)
 
     return {"jobId": job_id, "status": job.status, "cacheHit": job.cache_hit}
 
@@ -490,9 +612,9 @@ async def cancel_render(job_id: str, x_api_key: Optional[str] = Header(default=N
     job = jobs.get(job_id)
     if not job:
         return {"jobId": job_id, "cancelled": False}
+    # Cooperative cancellation: mark job cancelled without killing the warm Blender worker
+    # or dropping its geometry cache; the worker discards the cancelled output cleanly.
     job.cancelled = True
-    if worker.active_job_id == job_id:
-        await worker.kill_and_respawn()
     if job.status in ("queued", "rendering"):
         job.status = "error"
         job.error = "Rendu annulé par l'utilisateur."

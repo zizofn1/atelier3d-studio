@@ -7,12 +7,14 @@ export type {
 } from '@/types';
 
 export {
+  WALL_MITER_MAX_RATIO,
   analyzeWalls,
   buildRoomPresetWalls,
   computeRoomBounds,
   computeSignedAreaXZ,
   computeWall3DTrimMm,
   computeWallBaseMetrics,
+  computeWallMiterAlpha,
   computeWallPolygon2D,
   elevUFromWallU,
   extractPrimaryRoomPolygon,
@@ -65,6 +67,7 @@ export {
   MAX_SPOT_INTENSITY,
   MIN_SPOT_INTENSITY,
   buildCeilingSpotPreset,
+  computeCeilingLightYM,
   resolveCeilingLighting,
   type CeilingSpotPreset,
 } from './ceilingSpots';
@@ -83,6 +86,13 @@ export {
   shouldCutawayWallAttachedItem,
   type CameraZonePreset,
 } from './cameraZones';
+
+export {
+  L_CORNER_WING_MAX_MM,
+  L_CORNER_WING_MIN_MM,
+  L_CORNER_WING_RATIO,
+  computeLCornerWingMm,
+} from './lCornerSpec';
 
 export {
   detectProjectCollisions,

@@ -8,8 +8,9 @@ export function registerOfflineServiceWorker(): void {
   if ('happyDOM' in window || !('serviceWorker' in navigator)) return;
 
   const register = () => {
-    void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+    void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
       // Non-blocking in restricted WebViews or private browsing contexts
+      console.warn('[Atelier3D] Enregistrement du Service Worker ignoré :', err);
     });
   };
 

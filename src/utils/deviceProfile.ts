@@ -86,8 +86,29 @@ export function detectDeviceQualityProfile(probe?: DeviceProbeInput): DeviceQual
 }
 
 let cachedDeviceProfile: DeviceQualityProfile | null = null;
+let profileListenersAttached = false;
+
+export function resetDeviceQualityProfileCache(): void {
+  cachedDeviceProfile = null;
+}
+
+function attachDeviceProfileInvalidationListeners(): void {
+  if (profileListenersAttached || typeof window === 'undefined') return;
+  profileListenersAttached = true;
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  const invalidate = () => {
+    if (debounceTimer !== null) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      cachedDeviceProfile = null;
+    }, 150);
+  };
+  window.addEventListener('resize', invalidate);
+  window.addEventListener('orientationchange', invalidate);
+}
 
 export function getDeviceQualityProfile(): DeviceQualityProfile {
+  attachDeviceProfileInvalidationListeners();
   if (!cachedDeviceProfile) {
     cachedDeviceProfile = detectDeviceQualityProfile();
   }

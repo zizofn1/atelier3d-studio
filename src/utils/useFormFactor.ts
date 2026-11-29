@@ -60,7 +60,8 @@ export function useFormFactor(): FormFactorState {
     const mql =
       typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
 
-    const update = () => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const updateNow = () => {
       const next = readBrowserFormFactor();
       setState((prev) =>
         prev.formFactor === next.formFactor &&
@@ -70,12 +71,22 @@ export function useFormFactor(): FormFactorState {
           : next
       );
     };
+    const updateDebounced = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        updateNow();
+      }, 120);
+    };
 
-    window.addEventListener('resize', update);
-    mql?.addEventListener('change', update);
+    window.addEventListener('resize', updateDebounced);
+    window.addEventListener('orientationchange', updateDebounced);
+    mql?.addEventListener('change', updateNow);
     return () => {
-      window.removeEventListener('resize', update);
-      mql?.removeEventListener('change', update);
+      if (timer !== null) clearTimeout(timer);
+      window.removeEventListener('resize', updateDebounced);
+      window.removeEventListener('orientationchange', updateDebounced);
+      mql?.removeEventListener('change', updateNow);
     };
   }, []);
 

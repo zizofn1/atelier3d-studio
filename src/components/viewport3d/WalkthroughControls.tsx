@@ -15,6 +15,15 @@ import { registerOrbitTargetBridge } from './videoRuntimeRef';
 
 const MM = 0.001;
 
+/**
+ * Shared zero-rerender touch joystick input vector for Walkthrough mode on touchscreens.
+ * forward in [-1, 1] (+1 forward, -1 backward), right in [-1, 1] (+1 strafe right, -1 strafe left).
+ */
+export const walkthroughTouchInput = {
+  forward: 0,
+  right: 0,
+};
+
 interface WalkthroughControlsProps {
   cameraMode: CameraMode;
   presentationMode: PresentationMode;
@@ -234,6 +243,7 @@ export function WalkthroughControls({
       lookingRef.current = false;
     };
 
+    const keys = keysRef.current;
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     dom.addEventListener('pointerdown', onPointerDown);
@@ -241,7 +251,7 @@ export function WalkthroughControls({
     window.addEventListener('pointerup', onPointerUp);
 
     return () => {
-      keysRef.current.clear();
+      keys.clear();
       lookingRef.current = false;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -311,7 +321,10 @@ export function WalkthroughControls({
       camera.quaternion.setFromEuler(euler);
 
       const keys = keysRef.current;
-      if (keys.size > 0) {
+      const touchForward = walkthroughTouchInput.forward;
+      const touchRight = walkthroughTouchInput.right;
+      const hasTouchMove = Math.abs(touchForward) > 0.05 || Math.abs(touchRight) > 0.05;
+      if (keys.size > 0 || hasTouchMove) {
         const speed = 2.6 * dt;
         const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
         forward.y = 0;
@@ -326,9 +339,14 @@ export function WalkthroughControls({
         if (keys.has('KeyS') || keys.has('ArrowDown')) move.sub(forward);
         if (keys.has('KeyD') || keys.has('ArrowRight')) move.add(right);
         if (keys.has('KeyA') || keys.has('KeyQ') || keys.has('ArrowLeft')) move.sub(right);
+        if (hasTouchMove) {
+          move.addScaledVector(forward, touchForward);
+          move.addScaledVector(right, touchRight);
+        }
 
         if (move.lengthSq() > 0) {
-          move.normalize().multiplyScalar(speed);
+          if (move.lengthSq() > 1) move.normalize();
+          move.multiplyScalar(speed);
           camera.position.add(move);
           camera.position.y = Math.min(1.55, ceilingHeightMm * MM - 0.35);
           invalidate();

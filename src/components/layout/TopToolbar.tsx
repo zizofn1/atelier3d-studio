@@ -110,7 +110,7 @@ export function TopToolbar({ hideWorkspaceTabs = false }: { hideWorkspaceTabs?: 
 
   useEffect(() => {
     if (!isExportOpen && !isDisplayOpen) return;
-    const handleOutside = (e: MouseEvent) => {
+    const handleOutside = (e: PointerEvent) => {
       const target = e.target as Node;
       if (isExportOpen && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setIsExportOpen(false);
@@ -119,8 +119,18 @@ export function TopToolbar({ hideWorkspaceTabs = false }: { hideWorkspaceTabs?: 
         setIsDisplayOpen(false);
       }
     };
-    window.addEventListener('mousedown', handleOutside);
-    return () => window.removeEventListener('mousedown', handleOutside);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsExportOpen(false);
+        setIsDisplayOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
   }, [isExportOpen, isDisplayOpen]);
 
   const handleCurrencyChange = (nextCurrency: CurrencyCode) => {
@@ -178,7 +188,7 @@ export function TopToolbar({ hideWorkspaceTabs = false }: { hideWorkspaceTabs?: 
   };
 
   return (
-    <header className="order-1 flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-atelier-border bg-atelier-panel px-3 py-1.5">
+    <header className="atelier-safe-top order-1 flex min-h-12 flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-atelier-border bg-atelier-panel px-3 py-1.5">
       {/* Left: Brand + Project Picker + Save + Undo/Redo */}
       <div className="flex items-center gap-2">
         <button

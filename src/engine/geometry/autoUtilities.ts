@@ -132,39 +132,53 @@ export function computeAutoUtilitySpecsForTarget(
   if (!host) return [];
 
   const { wm: chosenWm, proj: chosenProj } = host;
-  const wallFaceOffset = chosenWm.wall.thicknessMm / 2 + 15;
-  const baseX = Math.round(
-    chosenProj.closestPoint.x + chosenWm.inwardNormal.x * wallFaceOffset
-  );
-  const baseZ = Math.round(
-    chosenProj.closestPoint.z + chosenWm.inwardNormal.z * wallFaceOffset
-  );
-
   const linkFields = target.entityId
     ? { linkedEntityId: target.entityId, linkedEntityKind: target.kind }
     : {};
 
   const specs: Array<Omit<RoomUtility, 'id'>> = [];
 
+  // Offset each utility strictly outside the interior wall face (+5 mm clearance):
+  // center = wall.thicknessMm / 2 + depthMm / 2 + 5 (25 mm for 40 mm water box, 15 mm for 20 mm socket)
+  const positionForDepth = (depthMm: number, shiftU = 0): { x: number; z: number } => {
+    const faceOffset = chosenWm.wall.thicknessMm / 2 + depthMm / 2 + 5;
+    return {
+      x: Math.round(
+        chosenProj.closestPoint.x +
+          chosenWm.inwardNormal.x * faceOffset +
+          chosenWm.tangent.x * shiftU
+      ),
+      z: Math.round(
+        chosenProj.closestPoint.z +
+          chosenWm.inwardNormal.z * faceOffset +
+          chosenWm.tangent.z * shiftU
+      ),
+    };
+  };
+
   if (needsWater) {
+    const waterDepthMm = 40;
+    const pos = positionForDepth(waterDepthMm, 0);
     specs.push({
       wallId: chosenWm.wall.id,
       kind: 'arrivee_eau',
       labelFr: `Arrivée d'eau (${target.nameFr})`,
       ...linkFields,
-      xMm: baseX,
+      xMm: pos.x,
       yMm: 520,
-      zMm: baseZ,
+      zMm: pos.z,
       widthMm: 80,
-      depthMm: 40,
+      depthMm: waterDepthMm,
       heightMm: 120,
     });
   }
 
   if (needsElec) {
     const shiftU = needsWater ? 140 : 0;
-    const ex = Math.round(baseX + chosenWm.tangent.x * shiftU);
-    const ez = Math.round(baseZ + chosenWm.tangent.z * shiftU);
+    const elecDepthMm = 20;
+    const pos = positionForDepth(elecDepthMm, shiftU);
+    const ex = pos.x;
+    const ez = pos.z;
     const elecY =
       target.type === 'hotte_aspirante'
         ? Math.min(doc.ceilingHeightMm - 250, 1950)

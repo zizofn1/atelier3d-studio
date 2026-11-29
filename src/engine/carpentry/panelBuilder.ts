@@ -770,6 +770,8 @@ export interface DrawersOptions {
   params: CarpentryParams;
   drawerCount: number;
   zoneCenterXMm: number;
+  /** Optional inner bay center X for the drawer box (defaults to zoneCenterXMm). */
+  bayCenterXMm?: number;
   zoneWidthMm: number;
   bayInnerWidthMm: number;
   zoneBottomYMm: number;
@@ -791,6 +793,7 @@ export function buildDrawers(opts: DrawersOptions): {
     params,
     drawerCount,
     zoneCenterXMm,
+    bayCenterXMm,
     zoneWidthMm,
     bayInnerWidthMm,
     zoneBottomYMm,
@@ -802,6 +805,8 @@ export function buildDrawers(opts: DrawersOptions): {
     moduleGrain,
     warnings,
   } = opts;
+
+  const boxCenterX = bayCenterXMm ?? zoneCenterXMm;
 
   if (drawerCount <= 0) {
     return { panels: [], runnerCount: 0 };
@@ -872,7 +877,7 @@ export function buildDrawers(opts: DrawersOptions): {
     const boxBackZ = innerZFrontMm - D_runner;
     const boxCenterZ = (boxFrontZ + boxBackZ) / 2;
 
-    // 2. Left & Right drawer sides
+    // 2. Left & Right drawer sides (centered inside inner bay cavity)
     panels.push(
       makePanel(counter, {
         nameFr: `Côté tiroir G ${idx + 1}`,
@@ -881,7 +886,7 @@ export function buildDrawers(opts: DrawersOptions): {
         widthMm: D_runner,
         heightMm: boxH,
         thicknessMm: T_d,
-        positionMm: [zoneCenterXMm - boxOuterW / 2 + T_d / 2, boxCenterY, boxCenterZ],
+        positionMm: [boxCenterX - boxOuterW / 2 + T_d / 2, boxCenterY, boxCenterZ],
         rotationRad: [0, -Math.PI / 2, 0],
         grain: boxSideGrain,
         edges: edgePreset('tiroir_cote'),
@@ -895,7 +900,7 @@ export function buildDrawers(opts: DrawersOptions): {
         widthMm: D_runner,
         heightMm: boxH,
         thicknessMm: T_d,
-        positionMm: [zoneCenterXMm + boxOuterW / 2 - T_d / 2, boxCenterY, boxCenterZ],
+        positionMm: [boxCenterX + boxOuterW / 2 - T_d / 2, boxCenterY, boxCenterZ],
         rotationRad: [0, -Math.PI / 2, 0],
         grain: boxSideGrain,
         edges: edgePreset('tiroir_cote'),
@@ -913,7 +918,7 @@ export function buildDrawers(opts: DrawersOptions): {
         widthMm: boxInnerW,
         heightMm: boxH,
         thicknessMm: T_d,
-        positionMm: [zoneCenterXMm, boxCenterY, boxBackZ + T_d / 2],
+        positionMm: [boxCenterX, boxCenterY, boxBackZ + T_d / 2],
         rotationRad: [0, 0, 0],
         grain: boxBackGrain,
         edges: edgePreset('tiroir_arriere'),
@@ -927,7 +932,7 @@ export function buildDrawers(opts: DrawersOptions): {
         widthMm: boxInnerW,
         heightMm: boxH,
         thicknessMm: T_d,
-        positionMm: [zoneCenterXMm, boxCenterY, boxFrontZ - T_d / 2],
+        positionMm: [boxCenterX, boxCenterY, boxFrontZ - T_d / 2],
         rotationRad: [0, 0, 0],
         grain: boxBackGrain,
         edges: edgePreset('tiroir_arriere'),
@@ -947,7 +952,7 @@ export function buildDrawers(opts: DrawersOptions): {
           widthMm: boxInnerW + 2 * groove,
           heightMm: Math.max(20, D_runner - 2 * T_d + 2 * groove),
           thicknessMm: T_back,
-          positionMm: [zoneCenterXMm, boxBottomY + 12 + T_back / 2, boxCenterZ],
+          positionMm: [boxCenterX, boxBottomY + 12 + T_back / 2, boxCenterZ],
           rotationRad: [Math.PI / 2, 0, 0],
           grain: boxBottomGrain,
           edges: edgePreset('tiroir_fond'),
@@ -964,7 +969,7 @@ export function buildDrawers(opts: DrawersOptions): {
           widthMm: Math.max(20, boxOuterW - 2),
           heightMm: Math.max(20, D_runner - 2),
           thicknessMm: T_back,
-          positionMm: [zoneCenterXMm, Math.max(zoneBottomYMm + T_back / 2, boxBottomY - T_back / 2), boxCenterZ],
+          positionMm: [boxCenterX, Math.max(zoneBottomYMm + T_back / 2, boxBottomY - T_back / 2), boxCenterZ],
           rotationRad: [Math.PI / 2, 0, 0],
           grain: boxBottomGrain,
           edges: edgePreset('tiroir_fond'),

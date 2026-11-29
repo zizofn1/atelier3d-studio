@@ -79,71 +79,56 @@ export function computeModuleFitSolution(
 
     const faceX = wm.midpoint.x + wm.inwardNormal.x * (wm.wall.thicknessMm / 2);
     const faceZ = wm.midpoint.z + wm.inwardNormal.z * (wm.wall.thicknessMm / 2);
-    const relFaceX = faceX - mod.xMm;
-    const relFaceZ = faceZ - mod.zMm;
 
     const dotX = wm.inwardNormal.x * axisX.x + wm.inwardNormal.z * axisX.z;
     const dotZ = wm.inwardNormal.x * axisZ.x + wm.inwardNormal.z * axisZ.z;
 
-    if (Math.abs(dotX) >= Math.abs(dotZ) && Math.abs(dotX) > 0.35) {
-      // Wall is perpendicular (or angled) across cabinet width (local X)
-      if (Math.abs(dotX) > 0.92) {
-        const wallLocalX = relFaceX * axisX.x + relFaceZ * axisX.z;
-        if (dotX < 0 && wallLocalX < xMax - 1) {
-          xMax = Math.min(xMax, wallLocalX);
-          reasons.push(wm.wall.labelFr ?? 'mur');
-        } else if (dotX > 0 && wallLocalX > xMin + 1) {
-          xMin = Math.max(xMin, wallLocalX);
-          reasons.push(wm.wall.labelFr ?? 'mur');
-        }
-      } else {
-        // Non-90° angled wall: trim the offending X end so all 4 corners lie inside the wall face
-        const corners = getModuleCorners2D(mod);
-        let maxPen = 0;
-        for (const c of corners) {
-          const signed =
-            (c.x - faceX) * wm.inwardNormal.x + (c.z - faceZ) * wm.inwardNormal.z;
-          if (signed < 0) {
-            maxPen = Math.max(maxPen, -signed);
-          }
-        }
-        const trimX = maxPen / Math.abs(dotX);
-        if (trimX > 1) {
-          if (dotX < 0) {
-            xMax = Math.min(xMax, mod.widthMm / 2 - trimX);
-          } else {
-            xMin = Math.max(xMin, -mod.widthMm / 2 + trimX);
-          }
-          reasons.push(wm.wall.labelFr ?? 'mur');
-        }
+    // Project all 4 OBB corners (from current trimmed bounds) onto the wall interior plane for ALL angles
+    const currentCorners = [
+      {
+        x: mod.xMm + xMin * axisX.x + zMin * axisZ.x,
+        z: mod.zMm + xMin * axisX.z + zMin * axisZ.z,
+      },
+      {
+        x: mod.xMm + xMax * axisX.x + zMin * axisZ.x,
+        z: mod.zMm + xMax * axisX.z + zMin * axisZ.z,
+      },
+      {
+        x: mod.xMm + xMax * axisX.x + zMax * axisZ.x,
+        z: mod.zMm + xMax * axisX.z + zMax * axisZ.z,
+      },
+      {
+        x: mod.xMm + xMin * axisX.x + zMax * axisZ.x,
+        z: mod.zMm + xMin * axisX.z + zMax * axisZ.z,
+      },
+    ];
+
+    let maxPen = 0;
+    for (const c of currentCorners) {
+      const signed = (c.x - faceX) * wm.inwardNormal.x + (c.z - faceZ) * wm.inwardNormal.z;
+      if (signed < 0) {
+        maxPen = Math.max(maxPen, -signed);
       }
-    } else if (Math.abs(dotZ) > 0.35) {
-      // Wall is parallel across cabinet depth (local Z)
-      if (Math.abs(dotZ) > 0.92) {
-        const wallLocalZ = relFaceX * axisZ.x + relFaceZ * axisZ.z;
-        if (dotZ < 0 && wallLocalZ < zMax - 1) {
-          zMax = Math.min(zMax, wallLocalZ);
-          reasons.push(wm.wall.labelFr ?? 'mur');
-        } else if (dotZ > 0 && wallLocalZ > zMin + 1) {
-          zMin = Math.max(zMin, wallLocalZ);
-          reasons.push(wm.wall.labelFr ?? 'mur');
-        }
-      } else {
-        const corners = getModuleCorners2D(mod);
-        let maxPen = 0;
-        for (const c of corners) {
-          const signed =
-            (c.x - faceX) * wm.inwardNormal.x + (c.z - faceZ) * wm.inwardNormal.z;
-          if (signed < 0) {
-            maxPen = Math.max(maxPen, -signed);
-          }
-        }
-        const trimZ = maxPen / Math.abs(dotZ);
-        if (trimZ > 1) {
-          if (dotZ < 0) {
-            zMax = Math.min(zMax, mod.depthMm / 2 - trimZ);
+    }
+
+    if (maxPen > 0.5) {
+      if (Math.abs(dotX) >= Math.abs(dotZ) && Math.abs(dotX) > 0.35) {
+        const trimX = maxPen / Math.abs(dotX);
+        if (trimX > 0.5) {
+          if (dotX < 0) {
+            xMax = Math.min(xMax, xMax - trimX);
           } else {
-            zMin = Math.max(zMin, -mod.depthMm / 2 + trimZ);
+            xMin = Math.max(xMin, xMin + trimX);
+          }
+          reasons.push(wm.wall.labelFr ?? 'mur');
+        }
+      } else if (Math.abs(dotZ) > 0.35) {
+        const trimZ = maxPen / Math.abs(dotZ);
+        if (trimZ > 0.5) {
+          if (dotZ < 0) {
+            zMax = Math.min(zMax, zMax - trimZ);
+          } else {
+            zMin = Math.max(zMin, zMin + trimZ);
           }
           reasons.push(wm.wall.labelFr ?? 'mur');
         }
@@ -208,16 +193,18 @@ export function computeModuleFitSolution(
   }
 
   // 3. Resolve ceiling height overflow
+  const floorWithEps = (val: number): number => Math.floor(val + 1e-6);
+
   if (mod.yMm + mod.heightMm > doc.ceilingHeightMm + 1) {
-    const availH = Math.floor(doc.ceilingHeightMm - mod.yMm);
+    const availH = floorWithEps(doc.ceilingHeightMm - mod.yMm);
     if (availH >= MIN_FIT_HEIGHT_MM) {
       nextHeightMm = availH;
       reasons.push('plafond');
     }
   }
 
-  const rawWidth = Math.floor(xMax - xMin);
-  const rawDepth = Math.floor(zMax - zMin);
+  const rawWidth = floorWithEps(xMax - xMin);
+  const rawDepth = floorWithEps(zMax - zMin);
 
   if (rawWidth < MIN_FIT_WIDTH_MM || rawDepth < MIN_FIT_DEPTH_MM) {
     return null;

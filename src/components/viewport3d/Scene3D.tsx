@@ -66,6 +66,7 @@ import {
   registerVideoFrameApplier,
 } from './videoRuntimeRef';
 import { WalkthroughControls } from './WalkthroughControls';
+import { WalkthroughTouchJoystick } from './WalkthroughTouchJoystick';
 import { SymmetricInteriorEnv } from './SymmetricInteriorEnv';
 
 const VideoStudioOverlay = lazy(() =>
@@ -592,10 +593,10 @@ function SceneContent({ cameraZones, targetFov, onContextLostChange }: SceneCont
   }
   const contactBakeKey = stableContactKeyRef.current;
 
-  // Tight dynamic sun shadow frustum matched to room bounds (+100% effective shadow texel sharpness at 0 GPU cost)
+  // Tight dynamic sun shadow frustum sized to room half-diagonal so large rooms (e.g. 12x8 m) never clip corner shadows
   const sunShadowHalf = Math.max(
     2.6,
-    Math.min(7.0, Math.max(bounds.widthMm, bounds.depthMm) * 0.00062 + 0.9)
+    Math.min(14.0, Math.hypot(bounds.widthMm, bounds.depthMm) * 0.0005 + 0.9)
   );
   const sunCastsShadow = effectiveSunIntensity > 0.01;
   const showEdgeLines = renderStyle.edgeLinesOpacity > 0.005;
@@ -615,7 +616,7 @@ function SceneContent({ cameraZones, targetFov, onContextLostChange }: SceneCont
     }
   }, [cx, cz, spotCentroidM, sunShadowHalf, roomCenterTargetObj, spotTargetObj]);
 
-  const ceilingY = Math.max(2.0, doc.ceilingHeightMm * 0.001 - 0.18);
+  const ceilingY = Math.max(0.5, doc.ceilingHeightMm * 0.001 - 0.18);
   const showWarmShowroomSpots =
     renderStyle.styleId === 'showroom_luxe' ||
     renderStyle.styleId === 'ambiance_soiree' ||
@@ -986,9 +987,10 @@ export function Scene3D() {
     visibleCameraZones.find((z) => z.id === activeCameraZoneId)?.labelFr ??
     (isClientMode ? FR.cameraZones.title : FR.cameraZones.global);
 
-  const canvasDpr: [number, number] =
-    renderQuality === 'ultra'
-      ? [1, deviceProfile.isMobileOrTablet ? 1.5 : 2]
+  const canvasDpr: [number, number] = deviceProfile.isMobileOrTablet
+    ? deviceProfile.dpr
+    : renderQuality === 'ultra'
+      ? [1, 2]
       : renderQuality === 'fort'
         ? [1, Math.min(1.5, Math.max(1.25, deviceProfile.dpr[1]))]
         : [1, Math.min(1.15, deviceProfile.dpr[1])];
@@ -1416,13 +1418,20 @@ export function Scene3D() {
             </div>
           </div>
 
+          {/* Virtual Touch Joystick for Walkthrough navigation on touchscreens */}
+          {cameraMode === 'walkthrough' && deviceProfile.isMobileOrTablet && (
+            <div className="pointer-events-none absolute bottom-20 left-4 z-20">
+              <WalkthroughTouchJoystick />
+            </div>
+          )}
+
           {/* Bottom-Center Unified Floating Glass Bar: Camera Zones + FOV + Render Style + Tuning */}
           <div className="absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-col items-center gap-2">
             {/* Collapsible Live Tuning Drawer ("Réglages Visuels") */}
             {tuningOpen && (
               <div
                 data-testid="render-tuning-drawer"
-                className="w-76 rounded-xl border border-atelier-border bg-atelier-panel p-3.5 text-xs text-atelier-fg shadow-2xl space-y-2.5"
+                className="w-[min(304px,85vw)] rounded-xl border border-atelier-border bg-atelier-panel p-3.5 text-xs text-atelier-fg shadow-2xl space-y-2.5"
               >
                 <div className="flex items-center justify-between border-b border-atelier-border pb-2">
                   <div>

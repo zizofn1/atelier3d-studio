@@ -219,8 +219,8 @@ describe('Studio Vidéo — Moteur d’animation pur, Presets & Persistance', ()
   });
 
   it('résout correctement les résolutions 16:9 / 9:16, le recadrage centré et la priorité MP4 → WebM', () => {
-    expect(resolveVideoExportDimensions('16:9', false)).toMatchObject({ width: 1920, height: 1080, shadowMapSize: 4096 });
-    expect(resolveVideoExportDimensions('9:16', false)).toMatchObject({ width: 1080, height: 1920, shadowMapSize: 4096 });
+    expect(resolveVideoExportDimensions('16:9', false)).toMatchObject({ width: 1920, height: 1080, shadowMapSize: 2048 });
+    expect(resolveVideoExportDimensions('9:16', false)).toMatchObject({ width: 1080, height: 1920, shadowMapSize: 2048 });
     expect(resolveVideoExportDimensions('9:16', true)).toMatchObject({ width: 720, height: 1280, shadowMapSize: 2048 });
 
     // 9:16 crop inside a 1920x1080 landscape canvas crops symmetrically horizontally

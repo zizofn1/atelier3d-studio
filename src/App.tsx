@@ -1,5 +1,5 @@
-import { Suspense, lazy, useEffect } from 'react';
-import { Loader2, PanelLeftOpen, PanelRightOpen } from 'lucide-react';
+import { Suspense, lazy, useEffect, useState } from 'react';
+import { AlertTriangle, Download, Loader2, PanelLeftOpen, PanelRightOpen, X } from 'lucide-react';
 import { FloorplanCanvas } from '@/components/editor2d/FloorplanCanvas';
 import { CommandPalette } from '@/components/layout/CommandPalette';
 import { LeftCatalogPanel } from '@/components/layout/LeftCatalogPanel';
@@ -8,7 +8,15 @@ import { StatusBar } from '@/components/layout/StatusBar';
 import { ToolRail } from '@/components/layout/ToolRail';
 import { TopToolbar } from '@/components/layout/TopToolbar';
 import { WorkspaceTabs } from '@/components/layout/WorkspaceTabs';
-import { loadInitialProject, saveProject } from '@/persistence/indexedDb';
+import {
+  clearStorageWarning,
+  getStorageWarning,
+  loadInitialProject,
+  saveProject,
+  subscribeStorageWarning,
+  type StorageWarningKind,
+} from '@/persistence/indexedDb';
+import { serializeProjectToJson } from '@/persistence/jsonSerializer';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useFormFactor } from '@/utils/useFormFactor';
@@ -266,6 +274,29 @@ export function App() {
     togglePresentationMode,
   ]);
 
+  const [storageWarning, setStorageWarning] = useState<StorageWarningKind>(() =>
+    getStorageWarning()
+  );
+
+  useEffect(() => {
+    return subscribeStorageWarning((warning) => {
+      setStorageWarning(warning);
+    });
+  }, []);
+
+  const handleEmergencyJsonExport = () => {
+    const doc = useProjectStore.getState().document;
+    const json = serializeProjectToJson(doc);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = window.document.createElement('a');
+    a.href = url;
+    const safeName = doc.name.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 60) || 'projet';
+    a.download = `${safeName}.atelier3d.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const isClientMode = presentationMode === 'client';
   const isFullscreen3D = isClientMode || videoStudioMode;
 
@@ -298,6 +329,40 @@ export function App() {
 
       {!isFullscreen3D && <TopToolbar hideWorkspaceTabs={!isDesktop} />}
       {!isFullscreen3D && !isDesktop && <WorkspaceTabs />}
+      {storageWarning && !isFullscreen3D && (
+        <div
+          role="alert"
+          data-testid="storage-warning-banner"
+          className="order-2 flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-200"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>
+              {storageWarning === 'indexeddb_unavailable'
+                ? 'Stockage navigateur indisponible (mode privé ou quota) : exportez votre projet en JSON pour le conserver.'
+                : 'Sauvegarde locale de secours saturée : pensez à exporter votre projet en JSON.'}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleEmergencyJsonExport}
+              className="inline-flex min-h-[32px] items-center gap-1 rounded bg-amber-500 px-2.5 py-1 text-xs font-semibold text-slate-950 hover:bg-amber-400"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Exporter JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => clearStorageWarning()}
+              aria-label="Fermer l’avertissement de stockage"
+              className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded hover:bg-amber-500/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <main className="order-3 flex flex-1 overflow-hidden">
         {isFullscreen3D ? (
@@ -312,14 +377,14 @@ export function App() {
               <div className="relative flex flex-1 overflow-hidden">
                 <ToolRail />
 
-                {/* Collapsible Left Catalog Panel (static sidebar on lg+, slide-over drawer on <1024px) */}
+                {/* Collapsible Left Catalog Panel (static sidebar on xl/1280px+, slide-over drawer below) */}
                 {leftPanelOpen ? (
                   <>
                     <div
-                      className="fixed inset-0 z-30 bg-black/55 lg:hidden"
+                      className="fixed inset-0 z-30 bg-black/55 xl:hidden"
                       onClick={toggleLeftPanel}
                     />
-                    <div className="fixed inset-y-0 left-0 z-40 h-full lg:static lg:z-auto">
+                    <div className="atelier-safe-drawer fixed inset-y-0 left-0 z-40 h-full xl:static xl:z-auto xl:py-0">
                       <LeftCatalogPanel />
                     </div>
                   </>
@@ -329,7 +394,7 @@ export function App() {
                     data-testid="btn-expand-left-panel"
                     onClick={toggleLeftPanel}
                     title="Ouvrir la Bibliothèque"
-                    className="atelier-glass absolute left-14 top-2.5 z-20 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-atelier-accent-text shadow-lg hover:border-atelier-accent"
+                    className="atelier-glass atelier-touch absolute left-14 top-2.5 z-20 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-atelier-accent-text shadow-lg hover:border-atelier-accent"
                   >
                     <PanelLeftOpen className="h-4 w-4" />
                     <span className="hidden sm:inline">Catalogue</span>
@@ -351,7 +416,7 @@ export function App() {
                     </Suspense>
                   )}
                   {viewMode === 'split' && (
-                    <div className="grid h-full w-full grid-cols-1 divide-y divide-atelier-border lg:grid-cols-2 lg:divide-x lg:divide-y-0">
+                    <div className="grid h-full w-full grid-cols-1 divide-y divide-atelier-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
                       <FloorplanCanvas />
                       <Suspense
                         fallback={<AtelierChunkLoader labelFr="Chargement de la scène 3D…" />}
@@ -362,14 +427,14 @@ export function App() {
                   )}
                 </section>
 
-                {/* Collapsible Right Inspector Panel (static sidebar on lg+, slide-over drawer on <1024px) */}
+                {/* Collapsible Right Inspector Panel (static sidebar on xl/1280px+, slide-over drawer below) */}
                 {rightPanelOpen ? (
                   <>
                     <div
-                      className="fixed inset-0 z-30 bg-black/55 lg:hidden"
+                      className="fixed inset-0 z-30 bg-black/55 xl:hidden"
                       onClick={toggleRightPanel}
                     />
-                    <div className="fixed inset-y-0 right-0 z-40 h-full lg:static lg:z-auto">
+                    <div className="atelier-safe-drawer fixed inset-y-0 right-0 z-40 h-full xl:static xl:z-auto xl:py-0">
                       <RightInspectorPanel />
                     </div>
                   </>
@@ -379,7 +444,7 @@ export function App() {
                     data-testid="btn-expand-right-panel"
                     onClick={toggleRightPanel}
                     title="Ouvrir l'Inspecteur"
-                    className="atelier-glass absolute right-3 top-2.5 z-20 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-atelier-accent-text shadow-lg hover:border-atelier-accent"
+                    className="atelier-glass atelier-touch absolute right-3 top-2.5 z-20 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium text-atelier-accent-text shadow-lg hover:border-atelier-accent"
                   >
                     <PanelRightOpen className="h-4 w-4" />
                     <span className="hidden sm:inline">Inspecteur</span>
@@ -411,7 +476,7 @@ export function App() {
         )}
       </main>
 
-      {!isClientMode && isDesktop && <StatusBar />}
+      {!isClientMode && <StatusBar compact={!isDesktop} />}
     </div>
   );
 }

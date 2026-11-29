@@ -12,6 +12,7 @@ import {
   projectModuleToWall,
   type Point2D,
 } from './wallMath';
+import { computeLCornerWingMm } from './lCornerSpec';
 
 export interface OBB2D {
   cx: number;
@@ -49,7 +50,7 @@ export function moduleToFootprints2D(
   const { axisX, axisZ } = getModuleAxes2D(mod.rotationYRad);
   const W = mod.widthMm;
   const D = mod.depthMm;
-  const W_wing = Math.min(Math.round(Math.min(W, D) * 0.62), 600);
+  const W_wing = computeLCornerWingMm(W, D);
   const recessX = -W / 2 + (W - W_wing);
   const recessZ = -D / 2 + W_wing;
   const northDepth = Math.max(80, recessZ - (-D / 2));

@@ -592,6 +592,26 @@ function findConnectedWallAtEndpoint(
 }
 
 /**
+ * Miter length cap relative to half wall thickness.
+ * Supports true mitered corners cleanly down to ~20° interior angles (45° and 30° included)
+ * without leaving corner gaps, while preventing extreme spikes on near-collinear walls.
+ */
+export const WALL_MITER_MAX_RATIO = 6.0;
+
+/**
+ * Computes the interpolation factor alpha in [0, 1] mapping a wall's local Z coordinate
+ * onto [outward face = 0, inward face = 1], accounting for polygon winding (CW vs CCW).
+ */
+export function computeWallMiterAlpha(
+  vz: number,
+  thicknessM: number,
+  inwardLocalZSign: 1 | -1
+): number {
+  const rawAlpha = Math.max(0, Math.min(1, vz / thicknessM + 0.5));
+  return inwardLocalZSign >= 0 ? rawAlpha : 1 - rawAlpha;
+}
+
+/**
  * Computes the 4 mitered 2D polygon corners [startIn, endIn, endOut, startOut]
  * so 2D walls meet cleanly at corners and T-junctions with zero overlap or corner gaps.
  */
@@ -602,7 +622,7 @@ export function computeWallPolygon2D(
   const halfT = wm.wall.thicknessMm / 2;
   const inN = wm.inwardNormal;
   const outN: Point2D = { x: -inN.x, z: -inN.z };
-  const maxMiter = halfT * 2.4;
+  const maxMiterDist = halfT * WALL_MITER_MAX_RATIO;
 
   const computeCorner = (endpoint: Point2D, normal: Point2D, sign: number): Point2D => {
     const fallback: Point2D = {
@@ -636,7 +656,7 @@ export function computeWallPolygon2D(
     };
     const hit = intersectLines2D(fallback, wm.tangent, p2, other.tangent);
     if (!hit) return fallback;
-    if (Math.hypot(hit.x - endpoint.x, hit.z - endpoint.z) > maxMiter + halfT) {
+    if (Math.hypot(hit.x - endpoint.x, hit.z - endpoint.z) > maxMiterDist) {
       return fallback;
     }
     return hit;

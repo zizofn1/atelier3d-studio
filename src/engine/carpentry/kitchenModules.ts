@@ -5,7 +5,9 @@ import type {
   PanelSpec,
 } from '@/types';
 import { getMaterialById } from '@/data/materialsCatalog';
+import { computeLCornerWingMm } from '@/engine/geometry/lCornerSpec';
 import { roundMm } from '@/utils/units';
+import { computeColonneOvenNicheMm } from './nicheSpec';
 import {
   addHandleHardware,
   buildCarcassPanels,
@@ -282,10 +284,10 @@ export function generateKitchenModule(
       const horizGrain = normalizeGrain(params.carcassMaterialId, 'H');
 
       if (variant === 'four') {
-        const lowerH = Math.min(Math.max(300, H_carcass * 0.34), 740);
-        const ovenH = Math.min(595, Math.max(300, H_carcass - lowerH - 350));
-        const yOvenBottom = H_plinth + lowerH;
-        const yOvenTop = yOvenBottom + ovenH;
+        const niche = computeColonneOvenNicheMm(H, params.plinthHeightMm, module.hasPlinth !== false, T);
+        const lowerH = niche.lowerHeightMm;
+        const yOvenBottom = niche.yOvenBottomMm;
+        const yOvenTop = niche.yOvenTopMm;
 
         // Fixed shelves framing oven niche
         const fixedShelfD = Math.max(40, carcass.innerZFront - carcass.innerZBack - 4);
@@ -645,7 +647,7 @@ export function generateKitchenModule(
         }
       } else {
         // 'en_l' L-shaped corner unit: North (-Z) & East (+X) backs, recess on (-X, +Z)
-        const W_wing = Math.min(600, Math.max(300, Math.round(Math.min(W, D) * 0.67)));
+        const W_wing = computeLCornerWingMm(W, D);
         const T_back = params.backThickness;
         const gap = params.facadeGapMm;
         const sideGrain = normalizeGrain(params.carcassMaterialId, 'V');
@@ -1372,6 +1374,7 @@ export function generateKitchenModule(
             params,
             drawerCount: bayCount,
             zoneCenterXMm: zoneCX,
+            bayCenterXMm: bay.centerX,
             zoneWidthMm: zoneW,
             bayInnerWidthMm: bay.innerW,
             zoneBottomYMm: drawerBottom,
@@ -1408,6 +1411,7 @@ export function generateKitchenModule(
             params,
             drawerCount: bayCount,
             zoneCenterXMm: zoneCX,
+            bayCenterXMm: bay.centerX,
             zoneWidthMm: zoneW,
             bayInnerWidthMm: bay.innerW,
             zoneBottomYMm: H_plinth,

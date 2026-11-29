@@ -156,14 +156,15 @@ export function shouldCutawayWall(
     return false;
   }
 
-  // Hit point along wall segment must lie near the actual wall segment (guards U/L concave recess walls)
+  // Hit point along wall segment must lie close to the actual wall segment (guards U/L concave recess walls)
   const hitX = camX + toCenterX * tHit;
   const hitZ = camZ + toCenterZ * tHit;
   const uHit =
     (hitX - wm.start.x * MM) * wm.tangent.x +
     (hitZ - wm.start.z * MM) * wm.tangent.z;
   const lenM = wm.lengthMm * MM;
-  return uHit >= -0.6 && uHit <= lenM + 0.6;
+  const CUTAWAY_SEGMENT_TOLERANCE_M = 0.25;
+  return uHit >= -CUTAWAY_SEGMENT_TOLERANCE_M && uHit <= lenM + CUTAWAY_SEGMENT_TOLERANCE_M;
 }
 
 /**

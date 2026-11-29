@@ -156,7 +156,7 @@ export function RightInspectorPanel() {
   };
 
   return (
-    <aside className="flex h-full w-76 shrink-0 flex-col border-l border-atelier-border bg-atelier-panel">
+    <aside className="flex h-full w-[min(304px,85vw)] shrink-0 flex-col border-l border-atelier-border bg-atelier-panel">
       <div className="flex items-center justify-between border-b border-atelier-border px-3 py-2">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-atelier-muted">
           {FR.inspector.title}

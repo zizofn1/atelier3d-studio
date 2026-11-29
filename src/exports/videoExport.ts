@@ -44,11 +44,12 @@ export interface VideoExportResult {
   filename?: string;
   mimeType?: string;
   frameCount?: number;
+  degradedStages?: string[];
 }
 
 /**
  * Pure resolution/VRAM helper:
- * - Desktop: 1920x1080 (16:9) or 1080x1920 (9:16), 4096px shadows
+ * - Desktop: 1920x1080 (16:9) or 1080x1920 (9:16), 2048px shadows (fast & crisp)
  * - Mobile/iPad: safely capped at 1280x720 / 720x1280 + 2048px shadows to avoid Safari WebGL OOM
  */
 export function resolveVideoExportDimensions(
@@ -56,19 +57,19 @@ export function resolveVideoExportDimensions(
   isMobileOrTablet: boolean,
   maxSamples = 4
 ): VideoExportDimensions {
-  const safeSamples = Number.isFinite(maxSamples) ? Math.max(0, Math.min(8, Math.floor(maxSamples))) : 4;
+  const safeSamples = Number.isFinite(maxSamples) ? Math.max(0, Math.min(4, Math.floor(maxSamples))) : 4;
   if (aspectRatio === '9:16') {
     return {
       width: isMobileOrTablet ? 720 : 1080,
       height: isMobileOrTablet ? 1280 : 1920,
-      shadowMapSize: isMobileOrTablet ? 2048 : 4096,
+      shadowMapSize: 2048,
       msaaSamples: safeSamples,
     };
   }
   return {
     width: isMobileOrTablet ? 1280 : 1920,
     height: isMobileOrTablet ? 720 : 1080,
-    shadowMapSize: isMobileOrTablet ? 2048 : 4096,
+    shadowMapSize: 2048,
     msaaSamples: safeSamples,
   };
 }
@@ -405,7 +406,7 @@ export async function exportStudioVideo(
             distanceExponent: 1.8,
             thickness: 0.85,
             scale: 1.08,
-            samples: profile.isMobileOrTablet ? 8 : 12,
+            samples: 6,
           });
           composer.addPass(gtaoPass);
 
@@ -449,9 +450,12 @@ export async function exportStudioVideo(
       };
 
       let aborted = false;
+      const degradedStages: string[] = [];
+      let bloomDegraded = false;
+      let gtaoDegraded = false;
 
       if (isStudio) {
-        // MODE 2 — Qualité Studio (Deterministic Image par image — 0 saccade)
+        // MODE 2 — Qualité Studio (Deterministic Image par image — avec dégradation progressive si frame > 80 ms)
         const framePaceMs = Math.max(16, Math.round(1000 / fps));
         for (let i = 0; i < totalFrames; i++) {
           if (options.signal?.aborted) {
@@ -467,10 +471,23 @@ export async function exportStudioVideo(
             camera.updateProjectionMatrix();
           }
 
+          const tRenderStart = performance.now();
           if (composer) {
             composer.render();
           } else {
             gl.render(scene, camera);
+          }
+          const renderMs = performance.now() - tRenderStart;
+          if (renderMs > 80 && composer) {
+            if (!bloomDegraded && bloomPass) {
+              bloomPass.enabled = false;
+              bloomDegraded = true;
+              degradedStages.push('Bloom désactivé (frame > 80 ms)');
+            } else if (!gtaoDegraded && gtaoPass) {
+              gtaoPass.enabled = false;
+              gtaoDegraded = true;
+              degradedStages.push('GTAO désactivé (frame > 80 ms)');
+            }
           }
 
           drawCompositeFrame(
@@ -546,11 +563,23 @@ export async function exportStudioVideo(
           title: `Vidéo 3D — ${doc.name}`,
           text: `Visite vidéo 3D Atelier3D Studio pour ${doc.name}`,
         });
-        return { status: res, filename, mimeType: mime.mimeType, frameCount: totalFrames };
+        return {
+          status: res,
+          filename,
+          mimeType: mime.mimeType,
+          frameCount: totalFrames,
+          degradedStages,
+        };
       }
 
       triggerBlobDownload(blob, filename);
-      return { status: 'downloaded', filename, mimeType: mime.mimeType, frameCount: totalFrames };
+      return {
+        status: 'downloaded',
+        filename,
+        mimeType: mime.mimeType,
+        frameCount: totalFrames,
+        degradedStages,
+      };
     } finally {
       try {
         stream?.getTracks().forEach((tr) => tr.stop());

@@ -8,6 +8,7 @@ import type {
 } from '@/types';
 import { getMaterialById } from '@/data/materialsCatalog';
 import { generateModuleOutput } from '@/engine/carpentry';
+import { rotateEdges90CW } from './edgeRotation';
 import { FR } from '@/i18n/fr';
 import { roundMm } from '@/utils/units';
 
@@ -40,12 +41,7 @@ export function orientPanelForCutlist(
   if (panel.grain === 'V') {
     rawLength = panel.heightMm;
     rawWidth = panel.widthMm;
-    edges = {
-      top: panel.edges.left,
-      bottom: panel.edges.right,
-      left: panel.edges.top,
-      right: panel.edges.bottom,
-    };
+    edges = rotateEdges90CW(panel.edges);
   } else {
     rawLength = panel.widthMm;
     rawWidth = panel.heightMm;

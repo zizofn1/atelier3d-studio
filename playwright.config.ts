@@ -16,7 +16,7 @@ export default defineConfig({
   ],
   use: {
     baseURL: 'http://localhost:5173',
-    channel: 'chrome',
+    ...(process.env.CI ? {} : { channel: 'chrome' }),
     headless: true,
     locale: 'fr-FR',
     viewport: { width: 1440, height: 900 },
@@ -32,6 +32,16 @@ export default defineConfig({
       ],
     },
   },
+  projects: [
+    {
+      name: 'desktop',
+      use: { viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'mobile-390',
+      use: { viewport: { width: 390, height: 844 }, hasTouch: true },
+    },
+  ],
   webServer: {
     command: 'npm run dev -- --port 5173 --strictPort',
     url: 'http://localhost:5173',

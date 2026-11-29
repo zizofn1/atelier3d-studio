@@ -86,6 +86,27 @@ export interface CyclesProgressUpdate {
 let lastUploadedSceneKey: { serverUrl: string; hash: string } | null = null;
 
 /**
+ * In-memory client result cache keyed by (serverUrl, sceneHash, renderConfig) so repeated
+ * identical preview/render requests return instantaneously without re-invoking Blender.
+ * Note on GLB Draco compression: Three.js GLTFExporter does not bundle a Draco WASM encoder,
+ * and server-side `scene_hash` caching already skips GLB uploads (0 MB) on subsequent renders.
+ */
+const MAX_CLIENT_RESULT_CACHE = 12;
+const clientRenderResultCache = new Map<string, { blob: Blob; filename: string }>();
+
+export function clearClientRenderResultCache(): void {
+  clientRenderResultCache.clear();
+}
+
+export function computeClientRenderCacheKey(
+  serverUrl: string,
+  sceneHash: string,
+  payload: CyclesRenderConfigPayload
+): string {
+  return `${serverUrl}|${sceneHash}|${JSON.stringify(payload)}`;
+}
+
+/**
  * Deterministic fast hash of 3D geometry & material choices (intentionally ignores
  * camera angle & light intensities so moving camera or changing spots gets a 0-MB cache hit).
  */
@@ -373,6 +394,23 @@ export async function renderWithCyclesServer(
     }
   );
 
+  const clientCacheKey = computeClientRenderCacheKey(cleanUrl, sceneHash, payload);
+  const cachedResult = clientRenderResultCache.get(clientCacheKey);
+  if (cachedResult) {
+    onProgress?.({
+      status: 'done',
+      progressPct: 100,
+      phaseFr: 'Rendu servi instantanément depuis le cache local !',
+      elapsedSec: 0,
+      cacheHit: true,
+    });
+    return {
+      blob: cachedResult.blob,
+      filename: cachedResult.filename,
+      cacheHit: true,
+    };
+  }
+
   const headers: Record<string, string> = {};
   if (options.apiKey?.trim()) {
     headers['X-API-Key'] = options.apiKey.trim();
@@ -511,6 +549,11 @@ export async function renderWithCyclesServer(
   const blob = await imgRes.blob();
   const tag = engine === 'eevee' ? 'eevee-express' : `cycles-${options.aaMode}`;
   const filename = `rendu-${tag}-${slug(doc.name)}.png`;
+  if (clientRenderResultCache.size >= MAX_CLIENT_RESULT_CACHE) {
+    const oldestKey = clientRenderResultCache.keys().next().value;
+    if (oldestKey !== undefined) clientRenderResultCache.delete(oldestKey);
+  }
+  clientRenderResultCache.set(clientCacheKey, { blob, filename });
   return { blob, filename, cacheHit: finalCacheHit };
 }
 

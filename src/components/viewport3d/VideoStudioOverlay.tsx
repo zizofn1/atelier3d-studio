@@ -696,13 +696,18 @@ export function VideoStudioOverlay() {
                         setSelectedKfId(kf.id);
                       }}
                       title={`${kf.labelFr ?? 'Point clé'} (${kf.timeSec.toFixed(1)} s)`}
+                      aria-label={`${kf.labelFr ?? 'Point clé'} (${kf.timeSec.toFixed(1)} s)`}
                       style={{ left: `${leftPct}%` }}
-                      className={`pointer-events-auto absolute h-3 w-3 -translate-x-1/2 rotate-45 border transition-transform hover:scale-125 ${
-                        isSel
-                          ? 'border-white bg-atelier-accent'
-                          : 'border-atelier-border bg-atelier-info'
-                      }`}
-                    />
+                      className="pointer-events-auto absolute top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full"
+                    >
+                      <span
+                        className={`block h-3 w-3 rotate-45 border transition-transform hover:scale-125 ${
+                          isSel
+                            ? 'border-white bg-atelier-accent'
+                            : 'border-atelier-border bg-atelier-info'
+                        }`}
+                      />
+                    </button>
                   );
                 })}
               </div>

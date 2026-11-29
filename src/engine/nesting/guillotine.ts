@@ -7,6 +7,7 @@ import type {
   NestingSheetResult,
   PlacedPiece,
 } from '@/types';
+import { rotateEdges90CW } from '@/engine/devis/edgeRotation';
 import { roundMm } from '@/utils/units';
 
 interface FreeRect {
@@ -135,16 +136,9 @@ function applyPlacement(
   const rect = sheet.freeRects[cand.rectIdx];
   sheet.freeRects.splice(cand.rectIdx, 1);
 
-  // Rotate edge-banding mapping when the piece is placed rotated 90° on the sheet
+  // Rotate edge-banding mapping when the piece is placed rotated 90° CW on the sheet
   // so workshop plans & PDFs always mark the true banded edges!
-  const placedEdges = cand.rotated
-    ? {
-        top: piece.edges.left,
-        bottom: piece.edges.right,
-        left: piece.edges.top,
-        right: piece.edges.bottom,
-      }
-    : { ...piece.edges };
+  const placedEdges = cand.rotated ? rotateEdges90CW(piece.edges) : { ...piece.edges };
 
   const placed: PlacedPiece = {
     pieceId: piece.id,

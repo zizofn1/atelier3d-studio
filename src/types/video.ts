@@ -76,7 +76,7 @@ export const DEFAULT_VIDEO_BRANDING: VideoBrandingConfig = {
 
 export const DEFAULT_VIDEO_STUDIO_CONFIG: VideoStudioConfig = {
   durationSec: 12,
-  fps: 30,
+  fps: 24,
   aspectRatio: '16:9',
   qualityMode: 'fast',
   constrainInsideRoom: true,

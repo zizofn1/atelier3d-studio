@@ -86,6 +86,7 @@ export function generateBathroomModule(
             params,
             drawerCount: bayDrawers,
             zoneCenterXMm: zoneCX,
+            bayCenterXMm: bay.centerX,
             zoneWidthMm: zoneW,
             bayInnerWidthMm: bay.innerW,
             zoneBottomYMm: 0,

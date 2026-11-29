@@ -20,22 +20,31 @@ export interface StudioRenderConfig {
   heightPx: number;
   shadowMapSize: 2048 | 4096;
   msaaSamples: number;
+  gtaoSamples: number;
+  mimeType: 'image/jpeg' | 'image/png';
+  jpegQuality: number;
 }
 
 /**
- * Pure resolution/MSAA/shadow calculator for the single-frame Rendu Photo 2K pipeline.
+ * Pure resolution/MSAA/GTAO/shadow calculator for the single-frame Rendu Photo pipeline.
+ * - Default mode: fast control export (GTAO 8, MSAA 4, JPEG 0.92).
+ * - Explicit `maxQuality: true`: maximum studio fidelity (GTAO 16 desktop / 12 mobile, MSAA 8, PNG).
  * Caps mobile/iPad at 1920x1080 + 2048px shadows to prevent Safari WebGL context loss.
  */
 export function computeStudioRenderConfig(
   isMobileOrTablet: boolean,
-  maxSamples: number
+  maxSamples: number,
+  maxQuality = false
 ): StudioRenderConfig {
   const safeMaxSamples = Number.isFinite(maxSamples) ? Math.max(0, Math.floor(maxSamples)) : 4;
   return {
     widthPx: isMobileOrTablet ? 1920 : 2560,
     heightPx: isMobileOrTablet ? 1080 : 1440,
-    shadowMapSize: isMobileOrTablet ? 2048 : 4096,
-    msaaSamples: Math.min(8, safeMaxSamples),
+    shadowMapSize: isMobileOrTablet ? 2048 : maxQuality ? 4096 : 2048,
+    msaaSamples: Math.min(maxQuality ? 8 : 4, safeMaxSamples),
+    gtaoSamples: maxQuality ? (isMobileOrTablet ? 12 : 16) : 8,
+    mimeType: maxQuality ? 'image/png' : 'image/jpeg',
+    jpegQuality: 0.92,
   };
 }
 
@@ -87,16 +96,18 @@ export async function withMountedScene3D<T>(
  * - Temporary EffectComposer with denoised GTAOPass + subtle UnrealBloomPass + OutputPass
  * - Immediately disposes temporary GPU buffers and restores the 60 FPS live viewport
  */
-export async function captureRenderPngBlob(): Promise<Blob> {
+export async function captureRenderPngBlob(options?: { maxQuality?: boolean }): Promise<Blob> {
   return withMountedScene3D(async ({ gl, scene, camera, keyLight }) => {
     const ui = useUIStore.getState();
     ui.setIsCapturingRender(true);
     await nextFrames(2);
 
+    const maxQuality = Boolean(options?.maxQuality);
     const profile = getDeviceQualityProfile();
     const cfg = computeStudioRenderConfig(
       profile.isMobileOrTablet,
-      gl.capabilities.maxSamples ?? 4
+      gl.capabilities.maxSamples ?? 4,
+      maxQuality
     );
 
     const prevSize = new THREE.Vector2();
@@ -133,7 +144,7 @@ export async function captureRenderPngBlob(): Promise<Blob> {
       let composerRendered = false;
       try {
         renderTarget = new THREE.WebGLRenderTarget(cfg.widthPx, cfg.heightPx, {
-          type: THREE.HalfFloatType,
+          type: maxQuality ? THREE.HalfFloatType : THREE.UnsignedByteType,
           samples: cfg.msaaSamples,
         });
         composer = new EffectComposer(gl, renderTarget);
@@ -150,7 +161,7 @@ export async function captureRenderPngBlob(): Promise<Blob> {
           distanceExponent: 1.8,
           thickness: 0.9,
           scale: 1.12,
-          samples: profile.isMobileOrTablet ? 12 : 16,
+          samples: cfg.gtaoSamples,
         });
         gtaoPass.updatePdMaterial({
           lumaPhi: 10,
@@ -186,10 +197,14 @@ export async function captureRenderPngBlob(): Promise<Blob> {
       }
 
       const blob = await new Promise<Blob>((resolve, reject) => {
-        gl.domElement.toBlob((b) => {
-          if (b && b.size > 0) resolve(b);
-          else reject(new Error('Échec de la capture PNG haute résolution (2K).'));
-        }, 'image/png');
+        gl.domElement.toBlob(
+          (b) => {
+            if (b && b.size > 0) resolve(b);
+            else reject(new Error('Échec de la capture haute résolution (2K).'));
+          },
+          cfg.mimeType,
+          cfg.mimeType === 'image/jpeg' ? cfg.jpegQuality : undefined
+        );
       });
       return blob;
     } finally {
@@ -239,10 +254,13 @@ function slug(str: string): string {
 
 export async function exportRenderPng(options?: {
   share?: boolean;
+  maxQuality?: boolean;
 }): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const doc = useProjectStore.getState().document;
-  const blob = await captureRenderPngBlob();
-  const filename = `rendu-photo-2k-${slug(doc.name)}.png`;
+  const maxQuality = Boolean(options?.maxQuality);
+  const blob = await captureRenderPngBlob({ maxQuality });
+  const ext = maxQuality ? 'png' : 'jpg';
+  const filename = `rendu-photo-2k-${slug(doc.name)}.${ext}`;
   const profile = getDeviceQualityProfile();
   if (options?.share || profile.isMobileOrTablet) {
     return shareOrDownloadBlob(blob, filename, {
