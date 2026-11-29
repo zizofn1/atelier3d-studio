@@ -877,6 +877,14 @@ export function ParametricModuleMesh({
     if (!allowDrag || e.button !== 0) return;
     // STRICT DIRECT-HIT ONLY: never start a drag unless the frontmost raycast hit is this module's mesh
     if (!isDirectFirstHit(e.intersections, groupRef.current)) return;
+
+    // On touchscreens, only allow 3D drag if this module is ALREADY selected;
+    // otherwise let OrbitControls handle 1-finger orbit & 2-finger pinch-zoom freely.
+    const isTouch = e.nativeEvent?.pointerType === 'touch';
+    if (isTouch && !isSelected) {
+      return;
+    }
+
     e.stopPropagation();
 
     if (e.shiftKey) {

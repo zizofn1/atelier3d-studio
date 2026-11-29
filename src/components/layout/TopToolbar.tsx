@@ -188,7 +188,7 @@ export function TopToolbar({ hideWorkspaceTabs = false }: { hideWorkspaceTabs?: 
   };
 
   return (
-    <header className="atelier-safe-top order-1 flex min-h-12 flex-nowrap items-center justify-between gap-2 overflow-x-auto border-b border-atelier-border bg-atelier-panel px-3 py-1.5">
+    <header className="atelier-safe-top relative z-30 order-1 flex min-h-12 flex-nowrap items-center justify-between gap-2 border-b border-atelier-border bg-atelier-panel px-3 py-1.5">
       {/* Left: Brand + Project Picker + Save + Undo/Redo */}
       <div className="flex items-center gap-2">
         <button
@@ -350,7 +350,7 @@ export function TopToolbar({ hideWorkspaceTabs = false }: { hideWorkspaceTabs?: 
           {isDisplayOpen && (
             <div
               data-testid="display-popover-menu"
-              className="absolute right-0 top-full z-50 mt-1.5 w-72 rounded-xl border border-atelier-border bg-atelier-panel p-3 shadow-2xl space-y-3 text-xs"
+              className="fixed right-3 top-14 z-50 w-72 max-w-[calc(100vw-24px)] max-h-[calc(100dvh-72px)] overflow-y-auto rounded-xl border border-atelier-border bg-atelier-panel p-3 shadow-2xl space-y-3 text-xs"
             >
               {/* UI Theme Switcher (Direction C) */}
               <div className="space-y-1.5">
