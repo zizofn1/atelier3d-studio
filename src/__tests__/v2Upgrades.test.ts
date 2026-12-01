@@ -311,8 +311,8 @@ describe('V2 Upgrades: Cutaway Raycast, Multi-Selection, Salle de Bain, Smart Pl
     });
     expect(fridgeUtils.some((u) => u.kind === 'prise')).toBe(true);
 
-    // Verify 25 props catalog + offline PWA manifest file
-    expect(PROPS_CATALOG).toHaveLength(25);
+    // Verify 28 props catalog + offline PWA manifest file
+    expect(PROPS_CATALOG).toHaveLength(28);
     const manifestPath = path.resolve(process.cwd(), 'public', 'manifest.webmanifest');
     expect(fs.existsSync(manifestPath)).toBe(true);
     const manifestJson = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));

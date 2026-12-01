@@ -6,11 +6,14 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { CarpentryParams, HandleStyle, ModuleInstance, ModuleOutput, PanelSpec } from '@/types';
 import { resolveParams } from '@/engine/carpentry';
 import { computeColonneOvenNicheMm } from '@/engine/carpentry/nicheSpec';
+import { computeLCornerWingMm } from '@/engine/geometry/lCornerSpec';
 import {
   analyzeWalls,
+  computeWorktopPoteauCutoutSubRects,
   shouldCutawayWallAttachedItem,
   snapModulePosition,
   type WallMetrics,
+  type WorktopSubRect,
 } from '@/engine/geometry';
 import { getPbrMaterial, getSharedEdgeLineMaterial } from '@/materials/proceduralTextures';
 import { pauseHistory, resumeHistory, useProjectStore } from '@/store/useProjectStore';
@@ -424,6 +427,7 @@ interface AnimatedPanelProps {
   glassTintHex?: string;
   glassOpacity?: number;
   showEdgeLines?: boolean;
+  worktopSubRects?: WorktopSubRect[] | null;
 }
 
 function Panel3DMesh({
@@ -439,6 +443,7 @@ function Panel3DMesh({
   glassTintHex,
   glassOpacity,
   showEdgeLines = false,
+  worktopSubRects = null,
 }: AnimatedPanelProps) {
   const { invalidate } = useThree();
   const animGroupRef = useRef<THREE.Group>(null);
@@ -684,7 +689,29 @@ function Panel3DMesh({
     );
   }
 
-  // Static panel (pentagonal chamfer for pan-coupe plates/shelves, beveled for countertops)
+  // Static panel (pentagonal chamfer for pan-coupe plates/shelves, beveled for countertops, or poteau-notched worktop)
+  if (worktopSubRects && worktopSubRects.length > 0) {
+    return (
+      <group
+        name={panel.id}
+        position={[panel.positionMm[0] * MM, panel.positionMm[1] * MM, panel.positionMm[2] * MM]}
+        rotation={panel.rotationRad}
+      >
+        {worktopSubRects.map((sub, idx) => (
+          <mesh
+            key={idx}
+            position={[sub.xMm * MM, sub.zMm * MM, 0]}
+            material={material}
+            castShadow
+            receiveShadow
+          >
+            <boxGeometry args={[sub.widthMm * MM, sub.depthMm * MM, tM]} />
+          </mesh>
+        ))}
+      </group>
+    );
+  }
+
   const staticGeo = chamferGeo ?? beveledGeo;
   return (
     <mesh
@@ -744,6 +771,7 @@ export function ParametricModuleMesh({
   const toggleSelectEntity = useUIStore((s) => s.toggleSelectEntity);
   const toggleModuleOpen = useUIStore((s) => s.toggleModuleOpen);
   const setIsDragging3D = useUIStore((s) => s.setIsDragging3D);
+  const utilities = useProjectStore((s) => s.document.utilities);
 
   const groupRef = useRef<THREE.Group | null>(null);
   const interiorGroupRef = useRef<THREE.Group | null>(null);
@@ -774,6 +802,41 @@ export function ParametricModuleMesh({
       applyCutawayRaycast(groupRef.current, cut);
     }
   });
+
+  // Re-sync cabinet cutaway immediately whenever 2D plan edits move/add modules or walls
+  useEffect(() => {
+    lastCabinetCutRef.current = null;
+    if (!groupRef.current) return;
+    const cut =
+      autoCabinetCutaway && roomCenterM
+        ? shouldCutawayWallAttachedItem(
+            {
+              xMm: module.xMm,
+              zMm: module.zMm,
+              depthMm: module.depthMm,
+              attachedWallId: module.attachedWallId,
+              isFreestandingOnly: module.type === 'ilot_central',
+            },
+            wallMetrics,
+            [camera.position.x, camera.position.y, camera.position.z],
+            roomCenterM
+          )
+        : false;
+    lastCabinetCutRef.current = cut;
+    applyCutawayRaycast(groupRef.current, cut);
+    invalidate();
+  }, [
+    autoCabinetCutaway,
+    module.xMm,
+    module.zMm,
+    module.depthMm,
+    module.attachedWallId,
+    module.type,
+    wallMetrics,
+    roomCenterM,
+    camera,
+    invalidate,
+  ]);
 
   // C7.3: Guarantee window drag listeners + history state clean up if module unmounts mid-drag
   useEffect(() => {
@@ -817,7 +880,7 @@ export function ParametricModuleMesh({
     return registerVideoFrameApplier((frame) => {
       if (!groupRef.current) return;
       if (!frame) {
-        groupRef.current.visible = true;
+        applyCutawayRaycast(groupRef.current, Boolean(lastCabinetCutRef.current));
         groupRef.current.scale.set(1, 1, 1);
         groupRef.current.position.set(module.xMm * MM, module.yMm * MM, module.zMm * MM);
         if (interiorGroupRef.current) {
@@ -863,14 +926,16 @@ export function ParametricModuleMesh({
     }
   });
 
+  const isDefaultLedUnder =
+    module.type === 'caisson_haut' ||
+    module.type === 'meuble_haut_vitre' ||
+    module.type === 'caisson_haut_angle' ||
+    module.type === 'caisson_haut_angle_l' ||
+    module.type === 'caisson_haut_angle_aveugle' ||
+    module.type === 'caisson_haut_relevant' ||
+    module.type === 'armoire_miroir_led';
   const showLed =
-    ledEnabled &&
-    (Boolean(module.ledUnder) ||
-      module.type === 'caisson_haut' ||
-      module.type === 'meuble_haut_vitre' ||
-      module.type === 'caisson_haut_angle_aveugle' ||
-      module.type === 'caisson_haut_relevant' ||
-      module.type === 'armoire_miroir_led');
+    ledEnabled && (module.ledUnder !== undefined ? module.ledUnder : isDefaultLedUnder);
   const allowDrag = !isClientMode && !isCapturingRender;
 
   const handlePointerDown = (e: ThreeEvent<PointerEvent>) => {
@@ -922,6 +987,7 @@ export function ParametricModuleMesh({
         module.type === 'caisson_haut' ||
         module.type === 'meuble_haut_vitre' ||
         module.type === 'caisson_haut_angle' ||
+        module.type === 'caisson_haut_angle_l' ||
         module.type === 'caisson_haut_angle_aveugle' ||
         module.type === 'caisson_sur_frigo' ||
         module.type === 'caisson_haut_relevant' ||
@@ -951,13 +1017,13 @@ export function ParametricModuleMesh({
 
     const onPointerMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      if (!dragStarted) {
+      const isFirstMove = !dragStarted;
+      if (isFirstMove) {
         if (!shouldStartDrag(startClientX, startClientY, ev.clientX, ev.clientY, DRAG_THRESHOLD_PX)) {
           return;
         }
         dragStarted = true;
         activateDragPlane();
-        pauseHistory();
         setIsDragging3D(true);
         gl.domElement.style.cursor = 'grabbing';
       }
@@ -995,7 +1061,12 @@ export function ParametricModuleMesh({
         { ...liveMod, xMm: rawX, yMm: rawY, zMm: rawZ },
         currentDoc.walls,
         currentDoc.modules,
-        { ceilingHeightMm: currentDoc.ceilingHeightMm }
+        {
+          ceilingHeightMm: currentDoc.ceilingHeightMm,
+          utilities: currentDoc.utilities,
+          props: currentDoc.props,
+          applianceCabinetGapMm: useUIStore.getState().applianceCabinetGapMm,
+        }
       );
 
       storeState.updateModule(liveMod.id, {
@@ -1005,6 +1076,9 @@ export function ParametricModuleMesh({
         rotationYRad: snapped.rotationYRad,
         attachedWallId: snapped.attachedWallId,
       });
+      if (isFirstMove) {
+        pauseHistory();
+      }
       invalidate();
     };
 
@@ -1022,8 +1096,6 @@ export function ParametricModuleMesh({
         setIsDragging3D(false);
         justDraggedAtRef.current = performance.now();
         resumeHistory();
-        const latestDoc = useProjectStore.getState().document;
-        useProjectStore.getState().setDocument({ ...latestDoc });
       }
     };
 
@@ -1099,6 +1171,7 @@ export function ParametricModuleMesh({
     module.type === 'caisson_haut' ||
     module.type === 'meuble_haut_vitre' ||
     module.type === 'caisson_haut_angle' ||
+    module.type === 'caisson_haut_angle_l' ||
     module.type === 'caisson_haut_angle_aveugle' ||
     module.type === 'caisson_sur_frigo' ||
     module.type === 'caisson_haut_relevant' ||
@@ -1168,15 +1241,27 @@ export function ParametricModuleMesh({
       }
     >
       {/* Always-visible exterior carcass & facade panels */}
-      {exteriorPanels.map((panel) => (
-        <Panel3DMesh
-          key={panel.id}
-          moduleId={module.id}
-          panel={panel}
-          handleStyle={params.handleStyle}
-          handleVerticalPlacement={handleVerticalPlacement}
-          isOpen={isOpen}
-          isColliding={isColliding && !isCapturingRender && !isClientMode}
+      {exteriorPanels.map((panel) => {
+        const worktopSubRects =
+          panel.role === 'plan_travail' && module.worktopPoteauCutout
+            ? computeWorktopPoteauCutoutSubRects(
+                module,
+                panel.widthMm,
+                panel.heightMm,
+                panel.positionMm,
+                utilities
+              )
+            : null;
+        return (
+          <Panel3DMesh
+            key={panel.id}
+            moduleId={module.id}
+            panel={panel}
+            handleStyle={params.handleStyle}
+            handleVerticalPlacement={handleVerticalPlacement}
+            isOpen={isOpen}
+            isColliding={isColliding && !isCapturingRender && !isClientMode}
+            worktopSubRects={worktopSubRects}
           colorOverrideHex={resolvePanelColorOverride(panel)}
           doorVisualStyle={doorVisualStyle}
           glassFrameWidthMm={module.glassFrameWidthMm}
@@ -1184,7 +1269,8 @@ export function ParametricModuleMesh({
           glassOpacity={module.glassOpacity}
           showEdgeLines={showEdgeLines}
         />
-      ))}
+        );
+      })}
 
       {/* Interior Culling Group: hidden when closed-door cabinet openProgress <= 0.01 */}
       <group ref={interiorGroupRef} visible={!hasClosedOpaqueFront || isOpen}>
@@ -1432,28 +1518,81 @@ export function ParametricModuleMesh({
       )}
 
       {/* Under-cabinet LED strip */}
-      {showLed && (
-        <group position={[0, -0.008, module.depthMm * MM * 0.15]}>
-          <mesh raycast={NO_RAYCAST}>
-            <boxGeometry args={[Math.max(0.1, module.widthMm * MM - 0.06), 0.012, 0.022]} />
-            <meshStandardMaterial
-              color={ledColorHex}
-              emissive={ledColorHex}
-              emissiveIntensity={Math.max(0.3, Math.min(3.5, ledEmissiveIntensity * 0.65 * ledMult))}
-              toneMapped={false}
-            />
-          </mesh>
-          {allowLedPointLight && (
-            <pointLight
-              position={[0, -0.09, 0.05]}
-              color={ledColorHex}
-              intensity={Math.min(1.8, ledLightIntensity * 0.34 * ledMult)}
-              distance={1.45}
-              decay={2}
-            />
-          )}
-        </group>
-      )}
+      {showLed &&
+        (module.type === 'caisson_haut_angle_l' ? (
+          (() => {
+            const wingMm = computeLCornerWingMm(
+              module.widthMm,
+              module.depthMm,
+              350,
+              module.cornerDepthMm
+            );
+            const recessX = module.widthMm / 2 - wingMm;
+            const recessZ = -module.depthMm / 2 + wingMm;
+            const insetMm = Math.min(55, Math.max(25, wingMm * 0.25));
+            const xJ = recessX + insetMm;
+            const zJ = recessZ - insetMm;
+            const northStart = -module.widthMm / 2 + 30;
+            const northLen = Math.max(80, xJ - northStart);
+            const northCx = (northStart + xJ) / 2;
+            const eastEnd = module.depthMm / 2 - 30;
+            const eastLen = Math.max(80, eastEnd - zJ);
+            const eastCz = (zJ + eastEnd) / 2;
+            const emissiveI = Math.max(0.3, Math.min(3.5, ledEmissiveIntensity * 0.65 * ledMult));
+            return (
+              <group position={[0, -0.008, 0]}>
+                <mesh position={[northCx * MM, 0, zJ * MM]} raycast={NO_RAYCAST}>
+                  <boxGeometry args={[northLen * MM, 0.012, 0.022]} />
+                  <meshStandardMaterial
+                    color={ledColorHex}
+                    emissive={ledColorHex}
+                    emissiveIntensity={emissiveI}
+                    toneMapped={false}
+                  />
+                </mesh>
+                <mesh position={[xJ * MM, 0, eastCz * MM]} raycast={NO_RAYCAST}>
+                  <boxGeometry args={[0.022, 0.012, eastLen * MM]} />
+                  <meshStandardMaterial
+                    color={ledColorHex}
+                    emissive={ledColorHex}
+                    emissiveIntensity={emissiveI}
+                    toneMapped={false}
+                  />
+                </mesh>
+                {allowLedPointLight && (
+                  <pointLight
+                    position={[xJ * MM, -0.09, zJ * MM]}
+                    color={ledColorHex}
+                    intensity={Math.min(1.8, ledLightIntensity * 0.34 * ledMult)}
+                    distance={1.45}
+                    decay={2}
+                  />
+                )}
+              </group>
+            );
+          })()
+        ) : (
+          <group position={[0, -0.008, module.depthMm * MM * 0.15]}>
+            <mesh raycast={NO_RAYCAST}>
+              <boxGeometry args={[Math.max(0.1, module.widthMm * MM - 0.06), 0.012, 0.022]} />
+              <meshStandardMaterial
+                color={ledColorHex}
+                emissive={ledColorHex}
+                emissiveIntensity={Math.max(0.3, Math.min(3.5, ledEmissiveIntensity * 0.65 * ledMult))}
+                toneMapped={false}
+              />
+            </mesh>
+            {allowLedPointLight && (
+              <pointLight
+                position={[0, -0.09, 0.05]}
+                color={ledColorHex}
+                intensity={Math.min(1.8, ledLightIntensity * 0.34 * ledMult)}
+                distance={1.45}
+                decay={2}
+              />
+            )}
+          </group>
+        ))}
 
       {/* Selection wireframe (hidden in Vue Client and during PNG capture; never raycastable) */}
       {isSelected && !isCapturingRender && !isClientMode && (

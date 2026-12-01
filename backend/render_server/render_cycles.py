@@ -103,10 +103,12 @@ def configure_color_management(scene, cfg: dict):
         except Exception:
             pass
 
+    tuning = cfg.get("renderTuning") or {}
+    exposure_boost = max(-2.0, min(2.0, float(tuning.get("exposureBoost", 0.0))))
     exposure_ui = float(cfg.get("exposure", 1.0))
     # Map Three.js toneMappingExposure (~0.92-1.22) cleanly to Blender EV stops
     # Slight +0.18 EV lift balances the tighter 78-deg architectural spot beams
-    vs.exposure = max(-2.5, min(2.0, math.log2(max(0.25, exposure_ui)) * 0.65 + 0.18))
+    vs.exposure = max(-3.0, min(3.0, math.log2(max(0.25, exposure_ui)) * 0.65 + 0.18 + exposure_boost))
     vs.gamma = 1.0
 
 
@@ -152,6 +154,8 @@ def setup_compositor(scene, cfg: dict):
         glare = nodes.new("CompositorNodeGlare")
         cb = nodes.new("CompositorNodeColorBalance")
 
+        tuning = cfg.get("renderTuning") or {}
+        glare_strength = max(0.0, min(1.0, float(tuning.get("glareStrength", 0.35))))
         # Configure Glare (Blender 5.x uses Title-Case menu socket values, Blender 4.x uses enum attributes)
         if "Type" in glare.inputs:
             for val in ("Fog Glow", "FOG_GLOW"):
@@ -168,16 +172,16 @@ def setup_compositor(scene, cfg: dict):
                     except Exception:
                         pass
             if "Threshold" in glare.inputs:
-                glare.inputs["Threshold"].default_value = 2.4
+                glare.inputs["Threshold"].default_value = 2.4 if glare_strength > 0.01 else 100.0
             if "Strength" in glare.inputs:
-                glare.inputs["Strength"].default_value = 0.16
+                glare.inputs["Strength"].default_value = round(glare_strength * 0.45, 3)
             if "Size" in glare.inputs:
                 glare.inputs["Size"].default_value = 0.55
         else:
             glare.glare_type = "FOG_GLOW"
             glare.quality = "MEDIUM"
-            glare.threshold = 2.4
-            glare.mix = -0.78
+            glare.threshold = 2.4 if glare_strength > 0.01 else 100.0
+            glare.mix = -1.0 + glare_strength * 0.65
             glare.size = 6
 
         # Configure Color Balance: clean crisp architectural whites & non-muddy shadows
@@ -325,10 +329,15 @@ def configure_render_quality(scene, cfg: dict):
     except Exception:
         pass
 
-    c.max_bounces = 4
-    c.diffuse_bounces = 2
-    c.glossy_bounces = 2
+    tuning = cfg.get("renderTuning") or {}
+    gi_bounces = max(1, min(12, int(tuning.get("giBounces", 4))))
+    refl_strength = max(0.0, min(2.5, float(tuning.get("reflectionStrength", 1.0))))
+    glossy_bounces = 0 if refl_strength <= 0.05 else max(2, min(8, int(round(2 + refl_strength * 2))))
+
+    c.diffuse_bounces = gi_bounces
+    c.glossy_bounces = glossy_bounces
     c.transmission_bounces = 4 if aa_mode == "aa16_ultra" else 2
+    c.max_bounces = max(4, c.diffuse_bounces, c.glossy_bounces, c.transmission_bounces)
     c.transparent_max_bounces = 4
     c.volume_bounces = 0
     c.caustics_reflective = False
@@ -691,6 +700,9 @@ def setup_world_and_lights(scene, cfg: dict):
     _clear_atelier_lights()
 
     lighting = cfg.get("lighting", {})
+    tuning = cfg.get("renderTuning") or {}
+    light_strength = max(0.1, min(3.0, float(tuning.get("lightStrength", 1.0))))
+    light_spread_deg = max(25.0, min(180.0, float(tuning.get("lightSpreadDeg", 96.0))))
     is_night = lighting.get("preset", "nuit") == "nuit"
     sun_intensity = float(lighting.get("sunIntensity", 0.0 if is_night else 1.35))
     sun_angle_deg = float(lighting.get("sunAngleDeg", 42.0))
@@ -726,11 +738,11 @@ def setup_world_and_lights(scene, cfg: dict):
         sky.sun_rotation = math.radians(sun_angle_deg)
         sky.air_density = 1.2
         sky.dust_density = 1.0
-        w_bg.inputs["Strength"].default_value = min(0.85, 0.25 + sun_intensity * 0.22)
+        w_bg.inputs["Strength"].default_value = min(1.8, (0.25 + sun_intensity * 0.22) * light_strength)
         wlinks.new(sky.outputs["Color"], w_bg.inputs["Color"])
     else:
         w_bg.inputs["Color"].default_value = (0.045, 0.06, 0.095, 1.0) if is_night else (0.82, 0.84, 0.88, 1.0)
-        w_bg.inputs["Strength"].default_value = 0.06 if is_night else 0.35
+        w_bg.inputs["Strength"].default_value = (0.06 if is_night else 0.35) * light_strength
 
     wlinks.new(w_bg.outputs["Background"], w_out.inputs["Surface"])
 
@@ -744,13 +756,13 @@ def setup_world_and_lights(scene, cfg: dict):
             ldata.shape = "DISK"
             ldata.size = 0.13
             try:
-                ldata.spread = math.radians(96.0)  # Architectural focus with smooth upper-door falloff
+                ldata.spread = math.radians(light_spread_deg)
             except Exception:
                 pass
             ldata.color = (1.0, 0.92, 0.81)  # 3100K crisp warm-neutral architectural white
             per_spot_mult = float(sp.get("intensity", 1.0))
             base_watts = (68.0 if is_night else 38.0) / count_norm
-            ldata.energy = base_watts * spot_intensity * per_spot_mult
+            ldata.energy = base_watts * spot_intensity * per_spot_mult * light_strength
 
             lobj = bpy.data.objects.new(name=name, object_data=ldata)
             scene.collection.objects.link(lobj)
@@ -782,13 +794,13 @@ def setup_world_and_lights(scene, cfg: dict):
             ldata.size = max(0.12, float(strip.get("lengthMm", 600.0)) * MM)
             ldata.size_y = 0.022
             try:
-                ldata.spread = math.radians(108.0)
+                ldata.spread = math.radians(min(180.0, light_spread_deg + 12.0))
             except Exception:
                 pass
             ldata.color = _hex_to_linear_rgb(strip.get("colorHex", "#ffcf87"))
             is_interior = bool(strip.get("interior", False))
             led_mult = max(0.1, min(2.5, float(strip.get("intensity", 1.0))))
-            ldata.energy = (7.5 if is_interior else 9.5) * led_mult
+            ldata.energy = (7.5 if is_interior else 9.5) * led_mult * light_strength
 
             lobj = bpy.data.objects.new(name=name, object_data=ldata)
             scene.collection.objects.link(lobj)
@@ -805,9 +817,9 @@ def setup_world_and_lights(scene, cfg: dict):
     for idx, pl in enumerate(prop_lights):
         name = f"{LIGHT_PREFIX}PropLight_{idx + 1}"
         ldata = bpy.data.lights.new(name=name, type="POINT")
-        ldata.shadow_soft_size = 0.08
+        ldata.shadow_soft_size = 0.04 + (light_spread_deg / 180.0) * 0.12
         ldata.color = (1.0, 0.89, 0.74)
-        ldata.energy = 28.0 * float(pl.get("intensity", 1.0))
+        ldata.energy = 28.0 * float(pl.get("intensity", 1.0)) * light_strength
 
         lobj = bpy.data.objects.new(name=name, object_data=ldata)
         scene.collection.objects.link(lobj)
@@ -874,11 +886,50 @@ def register_progress_handler(callback=None):
     return _on_render_stats
 
 
+def apply_reflection_tuning(cfg: dict):
+    """Idempotently scales Principled BSDF reflections/glossiness per renderTuning.reflectionStrength."""
+    tuning = cfg.get("renderTuning") or {}
+    refl = max(0.0, min(2.5, float(tuning.get("reflectionStrength", 1.0))))
+    for mat in bpy.data.materials:
+        if not mat or not mat.use_nodes or not mat.node_tree:
+            continue
+        bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            continue
+        spec_in = bsdf.inputs.get("Specular IOR Level") or bsdf.inputs.get("Specular")
+        rough_in = bsdf.inputs.get("Roughness")
+        coat_in = bsdf.inputs.get("Coat Weight") or bsdf.inputs.get("Clearcoat")
+
+        if spec_in is not None and not spec_in.is_linked:
+            if "_atelier_orig_spec" not in mat:
+                mat["_atelier_orig_spec"] = float(spec_in.default_value)
+            orig_spec = float(mat["_atelier_orig_spec"])
+            spec_in.default_value = max(0.0, min(1.0, orig_spec * refl))
+
+        if coat_in is not None and not coat_in.is_linked:
+            if "_atelier_orig_coat" not in mat:
+                mat["_atelier_orig_coat"] = float(coat_in.default_value)
+            orig_coat = float(mat["_atelier_orig_coat"])
+            coat_in.default_value = max(0.0, min(1.0, orig_coat * refl))
+
+        if rough_in is not None and not rough_in.is_linked:
+            if "_atelier_orig_rough" not in mat:
+                mat["_atelier_orig_rough"] = float(rough_in.default_value)
+            orig_rough = float(mat["_atelier_orig_rough"])
+            # Higher reflectionStrength -> smoother/glossier; lower -> rougher/more matte
+            if refl >= 1.0:
+                factor = max(0.35, 1.0 - (refl - 1.0) * 0.45)
+                rough_in.default_value = max(0.04, min(1.0, orig_rough * factor))
+            else:
+                rough_in.default_value = max(0.04, min(1.0, orig_rough + (1.0 - refl) * (1.0 - orig_rough) * 0.65))
+
+
 def render_loaded_scene(cfg: dict, out_png: str) -> str:
     scene = bpy.context.scene
     target_w, target_h, supersample, device_choice = configure_render_quality(scene, cfg)
     setup_camera(scene, cfg)
     setup_world_and_lights(scene, cfg)
+    apply_reflection_tuning(cfg)
 
     scene.render.filepath = out_png
     print(

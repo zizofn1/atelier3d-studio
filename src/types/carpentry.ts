@@ -29,6 +29,7 @@ export type ModuleType =
   | 'caisson_angle_aveugle'
   | 'caisson_angle_pan_coupe'
   | 'caisson_haut_angle'
+  | 'caisson_haut_angle_l'
   | 'caisson_bas_tiroir_porte'
   | 'caisson_bas_2tiroirs_porte'
   | 'colonne_mixte_tiroirs_portes'
@@ -170,6 +171,8 @@ export interface ModuleInstance {
   shelfCount: number;
   columnCount?: number;
   cornerKind?: 'en_l' | 'aveugle';
+  /** Custom wing/return depth (mm) for corner cabinets (en L & pan coupé). */
+  cornerDepthMm?: number;
   blindSide?: 'left' | 'right';
   /** Unified facade style: solid wood/melamine ('plein') or framed transparent glass ('vitre'). */
   facadeKind?: 'plein' | 'vitre';
@@ -188,6 +191,8 @@ export interface ModuleInstance {
   grainDirection?: GrainDirection;
   hasPlinth?: boolean;
   hasCountertop?: boolean;
+  /** Optional (default false): cut out overlapping structural poteau footprint from plan de travail */
+  worktopPoteauCutout?: boolean;
   ledUnder?: boolean;
   ledInterior?: boolean;
   /** When true (default when ledInterior is on), interior LED wraps around all 4 inner edges. */

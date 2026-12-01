@@ -3,6 +3,7 @@ import type {
   ModuleInstance,
   ModuleType,
   ProjectDocument,
+  RoomUtility,
   SceneProp,
   SnapGuide,
   SnapResult,
@@ -37,6 +38,12 @@ export interface SnapOptions {
   ceilingHeightMm?: number;
   /** Keep candidate's current rotationYRad while snapping its rotated footprint to walls/corners */
   preserveRotation?: boolean;
+  /** Structural room utilities (poteaux act as virtual walls for snapping) */
+  utilities?: RoomUtility[];
+  /** Existing scene props for appliance-to-cabinet gap snapping */
+  props?: SceneProp[];
+  /** Required gap (mm) between appliances and adjacent cabinets (default 20 mm) */
+  applianceCabinetGapMm?: number;
 }
 
 const FLOOR_STANDING_TYPES = new Set<ModuleType>([
@@ -107,6 +114,7 @@ const WALL_HUNG_UPPER_TYPES = new Set<ModuleType>([
   'caisson_haut',
   'meuble_haut_vitre',
   'caisson_haut_angle',
+  'caisson_haut_angle_l',
   'caisson_haut_angle_aveugle',
   'caisson_sur_frigo',
   'caisson_haut_relevant',
@@ -155,6 +163,18 @@ const CORNER_CABINET_TYPES = new Set<ModuleType>([
   'caisson_angle_l',
   'caisson_angle_pan_coupe',
   'caisson_haut_angle',
+  'caisson_haut_angle_l',
+]);
+
+const FLOOR_ELECTRO_GAP_TYPES = new Set<SceneProp['type']>([
+  'refrigerateur',
+  'refrigerateur_americain',
+  'refrigerateur_encastrable',
+  'congelateur_armoire',
+  'congelateur_coffre',
+  'lave_vaisselle',
+  'machine_laver',
+  'seche_linge',
 ]);
 
 /**
@@ -217,6 +237,154 @@ function projectToAxes2D(
   };
 }
 
+export function isPoteauVirtualWallId(wallId: string | undefined): boolean {
+  return Boolean(wallId && wallId.startsWith('__poteau__'));
+}
+
+/**
+ * Converts structural columns (`poteau`) into 4 virtual outward-facing WallMetrics
+ * so cabinets and electro/deco snap flush in front of any face of a poteau just like a wall.
+ */
+export function poteauxToWallMetrics(utilities: RoomUtility[] = []): WallMetrics[] {
+  const result: WallMetrics[] = [];
+  for (const u of utilities) {
+    if (u.kind !== 'poteau' || u.widthMm <= 0 || u.depthMm <= 0) continue;
+    const hw = u.widthMm / 2;
+    const hd = u.depthMm / 2;
+    const cx = u.xMm;
+    const cz = u.zMm;
+    const label = u.labelFr ?? 'Poteau';
+
+    const faces: Array<{
+      side: string;
+      start: Point2D;
+      end: Point2D;
+      lengthMm: number;
+      tangent: Point2D;
+      inwardNormal: Point2D;
+    }> = [
+      {
+        side: 'south',
+        start: { x: cx - hw, z: cz + hd },
+        end: { x: cx + hw, z: cz + hd },
+        lengthMm: u.widthMm,
+        tangent: { x: 1, z: 0 },
+        inwardNormal: { x: 0, z: 1 },
+      },
+      {
+        side: 'east',
+        start: { x: cx + hw, z: cz + hd },
+        end: { x: cx + hw, z: cz - hd },
+        lengthMm: u.depthMm,
+        tangent: { x: 0, z: -1 },
+        inwardNormal: { x: 1, z: 0 },
+      },
+      {
+        side: 'north',
+        start: { x: cx + hw, z: cz - hd },
+        end: { x: cx - hw, z: cz - hd },
+        lengthMm: u.widthMm,
+        tangent: { x: -1, z: 0 },
+        inwardNormal: { x: 0, z: -1 },
+      },
+      {
+        side: 'west',
+        start: { x: cx - hw, z: cz - hd },
+        end: { x: cx - hw, z: cz + hd },
+        lengthMm: u.depthMm,
+        tangent: { x: 0, z: 1 },
+        inwardNormal: { x: -1, z: 0 },
+      },
+    ];
+
+    for (const f of faces) {
+      const midpoint = {
+        x: (f.start.x + f.end.x) / 2,
+        z: (f.start.z + f.end.z) / 2,
+      };
+      result.push({
+        wall: {
+          id: `__poteau__${u.id}_${f.side}`,
+          startMm: [f.start.x, f.start.z],
+          endMm: [f.end.x, f.end.z],
+          thicknessMm: 0,
+          heightMm: u.heightMm,
+          materialId: 'platre-blanc',
+          labelFr: label,
+        },
+        start: f.start,
+        end: f.end,
+        midpoint,
+        lengthMm: f.lengthMm,
+        tangent: f.tangent,
+        leftNormal: f.inwardNormal,
+        rightNormal: { x: normalizeZero(-f.inwardNormal.x), z: normalizeZero(-f.inwardNormal.z) },
+        inwardNormal: f.inwardNormal,
+        hasPolygonOrientation: true,
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * When a cabinet or appliance is snapped to a room wall `wm` and its footprint overlaps
+ * a structural `poteau` protruding from that wall, returns the pushed-forward offset along
+ * `activeNormal` so the item sits cleanly in front of the poteau rather than inside it.
+ */
+function pushOffsetInFrontOfWallPoteaux(
+  wm: WallMetrics,
+  activeNormal: Point2D,
+  uCenter: number,
+  halfSpanU: number,
+  targetOffset: number,
+  halfSpanD: number,
+  yMin: number,
+  yMax: number,
+  clearanceMm: number,
+  utilities: RoomUtility[] = []
+): { targetOffset: number; hitPoteau: RoomUtility | null } {
+  let pushedOffset = targetOffset;
+  let hitPoteau: RoomUtility | null = null;
+  for (const p of utilities) {
+    if (p.kind !== 'poteau' || p.widthMm <= 0 || p.depthMm <= 0) continue;
+    if (yMax <= p.yMm || yMin >= p.yMm + p.heightMm) continue;
+    const phw = p.widthMm / 2;
+    const phd = p.depthMm / 2;
+    const corners = [
+      { x: p.xMm - phw, z: p.zMm - phd },
+      { x: p.xMm + phw, z: p.zMm - phd },
+      { x: p.xMm + phw, z: p.zMm + phd },
+      { x: p.xMm - phw, z: p.zMm + phd },
+    ];
+    let pUMin = Infinity;
+    let pUMax = -Infinity;
+    let pDMin = Infinity;
+    let pDMax = -Infinity;
+    for (const c of corners) {
+      const vx = c.x - wm.start.x;
+      const vz = c.z - wm.start.z;
+      const u = vx * wm.tangent.x + vz * wm.tangent.z;
+      const d = vx * activeNormal.x + vz * activeNormal.z;
+      if (u < pUMin) pUMin = u;
+      if (u > pUMax) pUMax = u;
+      if (d < pDMin) pDMin = d;
+      if (d > pDMax) pDMax = d;
+    }
+    const uOverlap = Math.min(uCenter + halfSpanU, pUMax) - Math.max(uCenter - halfSpanU, pUMin);
+    const dOverlap =
+      Math.min(pushedOffset + halfSpanD, pDMax) - Math.max(pushedOffset - halfSpanD, pDMin);
+    if (uOverlap > 2 && dOverlap > 2) {
+      const needed = pDMax + halfSpanD + clearanceMm;
+      if (needed > pushedOffset) {
+        pushedOffset = needed;
+        hitPoteau = p;
+      }
+    }
+  }
+  return { targetOffset: pushedOffset, hitPoteau };
+}
+
 export function snapModulePosition(
   candidate: ModuleInstance,
   walls: WallSegment[],
@@ -241,22 +409,29 @@ export function snapModulePosition(
   let rotationYRad = candidate.rotationYRad;
   let attachedWallId: string | undefined;
 
+  const allowPoteauOverlap =
+    (candidate.type === 'plan_de_travail' || candidate.type === 'ilot_central') &&
+    candidate.worktopPoteauCutout === true;
   const wallMetrics = analyzeWalls(walls);
+  const poteauMetrics = allowPoteauOverlap ? [] : poteauxToWallMetrics(options.utilities);
+  const snapTargets = [...wallMetrics, ...poteauMetrics];
   let matchedWm: WallMetrics | null = null;
   let matchedNormal: Point2D | null = null;
   let matchedTargetOffset = 0;
   let matchedU = 0;
   let matchedHalfSpanU = candidate.widthMm / 2;
 
-  // Stage 1 — Wall-to-Cabinet Snap
-  if (enableWallSnap && candidate.type !== 'ilot_central' && wallMetrics.length > 0) {
+  // Stage 1 — Wall-to-Cabinet Snap (includes structural poteaux as virtual walls)
+  if (enableWallSnap && candidate.type !== 'ilot_central' && snapTargets.length > 0) {
     let bestGap = Infinity;
 
-    for (const wm of wallMetrics) {
+    for (const wm of snapTargets) {
+      const isPoteau = isPoteauVirtualWallId(wm.wall.id);
       const proj = projectPointToWall(wm, { x: xMm, z: zMm });
+      const uMargin = isPoteau ? candidate.widthMm * 0.5 : candidate.widthMm * 0.25;
       if (
-        proj.uRawMm < -candidate.widthMm * 0.25 ||
-        proj.uRawMm > wm.lengthMm + candidate.widthMm * 0.25
+        proj.uRawMm < -uMargin ||
+        proj.uRawMm > wm.lengthMm + uMargin
       ) {
         continue;
       }
@@ -318,23 +493,22 @@ export function snapModulePosition(
     }
 
     if (matchedWm && matchedNormal) {
+      const matchedIsPoteau = isPoteauVirtualWallId(matchedWm.wall.id);
       let effRot = options.preserveRotation
         ? candidate.rotationYRad
         : normalToRotationYRad(matchedNormal);
-      attachedWallId = matchedWm.wall.id;
+      attachedWallId = matchedIsPoteau ? undefined : matchedWm.wall.id;
 
       // Dual-wall corner snap at start & end (using signed interior span for L/U/obtuse angles)
-      const wallSpan = getWallInteriorSpanMm(matchedWm, wallMetrics);
-      const startCornerWall = findCornerWallAtEndpoint(
-        matchedWm,
-        matchedWm.start,
-        wallMetrics
-      );
-      const endCornerWall = findCornerWallAtEndpoint(
-        matchedWm,
-        matchedWm.end,
-        wallMetrics
-      );
+      const wallSpan = matchedIsPoteau
+        ? { startInsetMm: 0, endInsetMm: 0 }
+        : getWallInteriorSpanMm(matchedWm, wallMetrics);
+      const startCornerWall = matchedIsPoteau
+        ? null
+        : findCornerWallAtEndpoint(matchedWm, matchedWm.start, wallMetrics);
+      const endCornerWall = matchedIsPoteau
+        ? null
+        : findCornerWallAtEndpoint(matchedWm, matchedWm.end, wallMetrics);
 
       // Compute tentative spans before corner orientation adjustment
       const tentativeSpan = computeRotatedFootprintOnWall(
@@ -399,6 +573,22 @@ export function snapModulePosition(
           z2Mm: activeCornerWall.end.z + activeCornerWall.inwardNormal.z * otherHalfT,
           labelFr: `Angle ${activeCornerWall.wall.labelFr ?? 'Mur'}`,
         });
+      }
+
+      if (!matchedIsPoteau && !allowPoteauOverlap && options.utilities && options.utilities.length > 0) {
+        const pushed = pushOffsetInFrontOfWallPoteaux(
+          matchedWm,
+          matchedNormal,
+          matchedU,
+          matchedHalfSpanU,
+          matchedTargetOffset,
+          finalFootprint.halfSpanD,
+          yMm,
+          yMm + candidate.heightMm,
+          0,
+          options.utilities
+        );
+        matchedTargetOffset = pushed.targetOffset;
       }
 
       xMm =
@@ -519,6 +709,58 @@ export function snapModulePosition(
           z2Mm: gz2,
           labelFr: 'Alignement caisson',
         });
+      }
+
+      // Enforce / snap appliance-to-cabinet clearance (default 20 mm = 2 cm)
+      const applianceGapMm = Math.max(0, options.applianceCabinetGapMm ?? 20);
+      if (
+        options.props &&
+        options.props.length > 0 &&
+        candidate.type !== 'plan_de_travail' &&
+        candidate.type !== 'credence' &&
+        candidate.type !== 'plinthe' &&
+        !guides.some((g) => g.labelFr?.startsWith('Angle '))
+      ) {
+        let bestAppDelta = Infinity;
+        let bestAppU: number | null = null;
+        for (const p of options.props) {
+          if (!FLOOR_ELECTRO_GAP_TYPES.has(p.type)) continue;
+          if (candYMax <= p.yMm || candYMin >= p.yMm + p.heightMm) continue;
+          const propProj = projectModuleToWall(matchedWm, p);
+          if (Math.abs(propProj.dMinMm - matchedWm.wall.thicknessMm / 2) > 220) continue;
+
+          const minClearLeft = propProj.uMinMm - matchedHalfSpanU - applianceGapMm;
+          const minClearRight = propProj.uMaxMm + matchedHalfSpanU + applianceGapMm;
+
+          if (bestUTarget === null) {
+            for (const targetU of [minClearLeft, minClearRight]) {
+              const delta = Math.abs(targetU - matchedU);
+              if (delta <= cabinetSnapThresholdMm && delta < bestAppDelta) {
+                bestAppDelta = delta;
+                bestAppU = targetU;
+              }
+            }
+          }
+          // Enforce minimum clearance so cabinet never sits closer than applianceGapMm
+          if (applianceGapMm > 0 && matchedU > minClearLeft + 0.5 && matchedU < minClearRight - 0.5) {
+            bestAppU =
+              Math.abs(matchedU - minClearLeft) <= Math.abs(matchedU - minClearRight)
+                ? minClearLeft
+                : minClearRight;
+            break;
+          }
+        }
+        if (bestAppU !== null) {
+          matchedU = bestAppU;
+          xMm =
+            matchedWm.start.x +
+            matchedWm.tangent.x * matchedU +
+            matchedNormal.x * matchedTargetOffset;
+          zMm =
+            matchedWm.start.z +
+            matchedWm.tangent.z * matchedU +
+            matchedNormal.z * matchedTargetOffset;
+        }
       }
     } else {
       // Free-standing snap along candidate's local axes
@@ -978,6 +1220,10 @@ export interface PropSnapOptions {
   ceilingHeightMm?: number;
   /** Keep candidate's current rotationYRad while aligning rotated footprint to walls/corners */
   preserveRotation?: boolean;
+  /** Structural room utilities (poteaux act as virtual walls for snapping) */
+  utilities?: RoomUtility[];
+  /** Required gap (mm) between appliances and adjacent cabinets (default 20 mm) */
+  applianceCabinetGapMm?: number;
 }
 
 export interface PropSnapResult {
@@ -1139,25 +1385,27 @@ export function snapPropPosition(
     candidate.type === 'applique_murale' ||
     (candidate.type === 'tele_ecran_plat' && candidate.tvMountMode !== 'sur_pied') ||
     (candidate.type === 'hotte_aspirante' && candidate.hoodMountMode !== 'ilot');
-  const isFloorAppliance =
-    candidate.type === 'refrigerateur' ||
-    candidate.type === 'refrigerateur_americain' ||
-    candidate.type === 'lave_vaisselle';
+  const isFloorAppliance = FLOOR_ELECTRO_GAP_TYPES.has(candidate.type);
 
   const wallMetrics = analyzeWalls(walls);
-  if (wallMetrics.length > 0) {
-    const snapDistThreshold = isWallMounted ? 420 : isFloorAppliance ? 280 : 220;
+  const poteauMetrics = poteauxToWallMetrics(options.utilities);
+  const snapTargets = [...wallMetrics, ...poteauMetrics];
+  if (snapTargets.length > 0) {
+    const snapDistThreshold = isWallMounted ? 420 : isFloorAppliance ? 320 : 260;
     const clearanceMm = isFloorAppliance || isWallMounted ? 6 : 0;
     let bestWm: WallMetrics | null = null;
     let bestU = 0;
     let bestHalfSpanU = candidate.widthMm / 2;
+    let bestHalfSpanD = candidate.depthMm / 2;
     let bestTargetOffset = 0;
     let bestEffRot = rotationYRad;
     let bestGap = snapDistThreshold;
 
-    for (const wm of wallMetrics) {
+    for (const wm of snapTargets) {
+      const isPoteau = isPoteauVirtualWallId(wm.wall.id);
       const proj = projectPointToWall(wm, { x: xMm, z: zMm });
-      if (proj.uRawMm < -140 || proj.uRawMm > wm.lengthMm + 140) continue;
+      const uMargin = isPoteau ? Math.max(140, candidate.widthMm * 0.5) : 140;
+      if (proj.uRawMm < -uMargin || proj.uRawMm > wm.lengthMm + uMargin) continue;
 
       const effRot = options.preserveRotation
         ? candidate.rotationYRad
@@ -1174,24 +1422,28 @@ export function snapPropPosition(
       if (gap < bestGap) {
         bestGap = gap;
         bestWm = wm;
-        bestU = proj.uClampedMm;
+        bestU = isPoteau ? proj.uRawMm : proj.uClampedMm;
         bestHalfSpanU = halfSpanU;
+        bestHalfSpanD = halfSpanD;
         bestTargetOffset = targetOffset;
         bestEffRot = effRot;
       }
     }
 
     if (bestWm) {
+      const bestIsPoteau = isPoteauVirtualWallId(bestWm.wall.id);
       rotationYRad = bestEffRot;
-      attachedWallId = bestWm.wall.id;
+      attachedWallId = bestIsPoteau ? undefined : bestWm.wall.id;
 
       // Dual-wall corner alignment (start or end corner of bestWm)
-      const wallSpan = getWallInteriorSpanMm(bestWm, wallMetrics);
+      const wallSpan = bestIsPoteau
+        ? { startInsetMm: 0, endInsetMm: 0 }
+        : getWallInteriorSpanMm(bestWm, wallMetrics);
       const cornerThreshold = 180;
       let snappedU = bestU;
-      const startCorner = findCornerWallAtEndpoint(bestWm, bestWm.start, wallMetrics);
+      const startCorner = bestIsPoteau ? null : findCornerWallAtEndpoint(bestWm, bestWm.start, wallMetrics);
       const cornerUStart = wallSpan.startInsetMm + bestHalfSpanU + clearanceMm;
-      const endCorner = findCornerWallAtEndpoint(bestWm, bestWm.end, wallMetrics);
+      const endCorner = bestIsPoteau ? null : findCornerWallAtEndpoint(bestWm, bestWm.end, wallMetrics);
       const cornerUEnd = bestWm.lengthMm - wallSpan.endInsetMm - bestHalfSpanU - clearanceMm;
 
       if (startCorner && Math.abs(bestU - cornerUStart) <= cornerThreshold) {
@@ -1216,6 +1468,66 @@ export function snapPropPosition(
           z2Mm: endCorner.end.z + endCorner.inwardNormal.z * otherHalfT,
           labelFr: `Angle ${endCorner.wall.labelFr ?? 'Mur'}`,
         });
+      }
+
+      // Snap & enforce clearance (default 20 mm = 2 cm) between floor appliances and adjacent cabinets
+      const applianceGapMm = Math.max(0, options.applianceCabinetGapMm ?? 20);
+      if (FLOOR_ELECTRO_GAP_TYPES.has(candidate.type) && modules.length > 0) {
+        const candYMin = 0;
+        const candYMax = candidate.heightMm;
+        let bestCabDelta = Infinity;
+        let bestCabU: number | null = null;
+
+        for (const mod of modules) {
+          if (
+            mod.type === 'plan_de_travail' ||
+            mod.type === 'credence' ||
+            mod.type === 'plinthe'
+          ) {
+            continue;
+          }
+          const modProj = projectModuleToWall(bestWm, mod);
+          if (modProj.yMaxMm <= candYMin || modProj.yMinMm >= candYMax) continue;
+          if (Math.abs(modProj.dMinMm - bestWm.wall.thicknessMm / 2) > 220) continue;
+
+          const minClearLeft = modProj.uMinMm - bestHalfSpanU - applianceGapMm;
+          const minClearRight = modProj.uMaxMm + bestHalfSpanU + applianceGapMm;
+
+          for (const targetU of [minClearLeft, minClearRight]) {
+            const delta = Math.abs(targetU - snappedU);
+            if (delta <= 100 && delta < bestCabDelta) {
+              bestCabDelta = delta;
+              bestCabU = targetU;
+            }
+          }
+          if (applianceGapMm > 0 && snappedU > minClearLeft + 0.5 && snappedU < minClearRight - 0.5) {
+            bestCabU =
+              Math.abs(snappedU - minClearLeft) <= Math.abs(snappedU - minClearRight)
+                ? minClearLeft
+                : minClearRight;
+            break;
+          }
+        }
+        if (bestCabU !== null) {
+          snappedU = bestCabU;
+        }
+      }
+
+      if (!bestIsPoteau && options.utilities && options.utilities.length > 0) {
+        const propYMin = isFloorAppliance ? 0 : yMm;
+        const pushed = pushOffsetInFrontOfWallPoteaux(
+          bestWm,
+          bestWm.inwardNormal,
+          snappedU,
+          bestHalfSpanU,
+          bestTargetOffset,
+          bestHalfSpanD,
+          propYMin,
+          propYMin + candidate.heightMm,
+          clearanceMm,
+          options.utilities
+        );
+        bestTargetOffset = pushed.targetOffset;
       }
 
       xMm = Math.round(

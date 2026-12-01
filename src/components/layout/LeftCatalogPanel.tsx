@@ -66,6 +66,8 @@ export function LeftCatalogPanel() {
   const toggleFreePlacementMode = useUIStore((s) => s.toggleFreePlacementMode);
   const autoUtilitiesEnabled = useUIStore((s) => s.autoUtilitiesEnabled);
   const toggleAutoUtilitiesEnabled = useUIStore((s) => s.toggleAutoUtilitiesEnabled);
+  const applianceCabinetGapMm = useUIStore((s) => s.applianceCabinetGapMm);
+  const setApplianceCabinetGapMm = useUIStore((s) => s.setApplianceCabinetGapMm);
   const setActiveTool = useUIStore((s) => s.setActiveTool);
   const activeWallId = useUIStore((s) => s.activeWallId);
   const displayUnit = useUIStore((s) => s.displayUnit);
@@ -407,6 +409,23 @@ export function LeftCatalogPanel() {
                   {autoUtilitiesEnabled ? 'ACTIF' : 'INACTIF'}
                 </span>
               </button>
+
+              <div className="flex h-9 w-full items-center justify-between rounded-lg border border-atelier-border bg-atelier-surface-2 px-2.5 text-xs">
+                <span className="text-atelier-muted">Jeu électro / caisson</span>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={0}
+                    max={200}
+                    step={5}
+                    data-testid="input-appliance-cabinet-gap"
+                    value={applianceCabinetGapMm}
+                    onChange={(e) => setApplianceCabinetGapMm(Number(e.target.value))}
+                    className="h-6 w-14 rounded border border-atelier-border bg-atelier-bg px-1.5 text-right text-xs font-medium text-atelier-fg tabular-nums focus:border-atelier-accent focus:outline-none"
+                  />
+                  <span className="text-xs text-atelier-subtle">mm</span>
+                </div>
+              </div>
             </div>
 
             {/* Category Filter Pills */}

@@ -134,6 +134,9 @@ export const FR = {
   propNames: {
     refrigerateur: 'Réfrigérateur combiné',
     refrigerateur_americain: 'Réfrigérateur Américain',
+    refrigerateur_encastrable: 'Frigo / Réfrigérateur encastrable',
+    congelateur_armoire: 'Congélateur armoire',
+    congelateur_coffre: 'Congélateur coffre',
     plaque_cuisson: 'Plaque induction 4 feux',
     hotte_aspirante: 'Hotte aspirante',
     evier_mitigeur: 'Évier + Mitigeur',
@@ -184,6 +187,7 @@ export const FR = {
     caisson_angle_aveugle: "Caisson d'angle mort / aveugle",
     caisson_angle_pan_coupe: "Caisson d'angle pan coupé (45°)",
     caisson_haut_angle: "Caisson haut d'angle",
+    caisson_haut_angle_l: "Caisson d'angle haut en L (90°)",
     caisson_bas_tiroir_porte: 'Caisson bas mixte (1 tiroir + porte)',
     caisson_bas_2tiroirs_porte: 'Caisson bas mixte (2 tiroirs + porte)',
     ilot_central: 'Îlot central',

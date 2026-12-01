@@ -21,6 +21,9 @@ export type ScenePropCategory = 'electromenager' | 'salon_multimedia' | 'eclaira
 export type ScenePropType =
   | 'refrigerateur'
   | 'refrigerateur_americain'
+  | 'refrigerateur_encastrable'
+  | 'congelateur_armoire'
+  | 'congelateur_coffre'
   | 'plaque_cuisson'
   | 'hotte_aspirante'
   | 'evier_mitigeur'
@@ -141,6 +144,22 @@ export interface CeilingLightingConfig {
   spots?: CeilingSpotLight[];
 }
 
+export interface ProjectSpace {
+  id: string;
+  name: string;
+  ceilingHeightMm: number;
+  floorMaterialId: string;
+  floorColorOverride?: string;
+  floorGroutColor?: string;
+  wallColor?: string;
+  ceilingLighting?: CeilingLightingConfig;
+  walls: WallSegment[];
+  openings: WallOpening[];
+  utilities: RoomUtility[];
+  modules: ModuleInstance[];
+  props?: SceneProp[];
+}
+
 export interface ProjectDocument {
   id: string;
   schemaVersion: 1;
@@ -159,6 +178,10 @@ export interface ProjectDocument {
   utilities: RoomUtility[];
   modules: ModuleInstance[];
   props?: SceneProp[];
+  /** Optional multi-conception spaces belonging to this single client project. */
+  spaces?: ProjectSpace[];
+  /** ID of the currently active space loaded into the top-level editor fields. */
+  activeSpaceId?: string;
   pricing: DevisPricingConfig;
   nestingConfig?: NestingConfig;
   videoStudio?: VideoStudioConfig;

@@ -98,8 +98,8 @@ describe('M1 — Catalogue matériaux, modules & modèles de démarrage', () => 
     expect(categories.size).toBe(7);
     expect(getMaterialById('inexistant').id).toBe('blanc-alpin');
 
-    expect(MODULE_CATALOG).toHaveLength(37);
-    expect(Object.keys(MODULE_CATALOG_BY_TYPE)).toHaveLength(37);
+    expect(MODULE_CATALOG).toHaveLength(38);
+    expect(Object.keys(MODULE_CATALOG_BY_TYPE)).toHaveLength(38);
     for (const entry of MODULE_CATALOG) {
       expect(FR.moduleNames[entry.type]).toBeTruthy();
       expect(entry.defaultWidthMm).toBeGreaterThan(0);

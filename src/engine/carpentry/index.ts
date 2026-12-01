@@ -54,6 +54,7 @@ function computeModuleGeometryKey(module: ModuleInstance): string {
     module.shelfCount,
     module.columnCount ?? '',
     module.cornerKind ?? '',
+    module.cornerDepthMm ?? '',
     module.blindSide ?? '',
     module.facadeKind ?? '',
     module.hingeSide ?? '',
@@ -96,6 +97,7 @@ export function generateModuleOutput(
     case 'caisson_haut':
     case 'meuble_haut_vitre':
     case 'caisson_haut_angle':
+    case 'caisson_haut_angle_l':
     case 'caisson_haut_angle_aveugle':
     case 'caisson_sur_frigo':
     case 'caisson_haut_relevant':

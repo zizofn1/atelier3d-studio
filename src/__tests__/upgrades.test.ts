@@ -133,8 +133,11 @@ describe('Upgrades: Personnalisation surfaces, Drag 3D direct-hit & Catalogue É
     expect(hits).toHaveLength(0);
   });
 
-  it('gère le catalogue Électro & Déco (18 objets, TV 43"-75", persistance JSON) sans polluer la fiche de débit ni le calepinage', () => {
-    expect(PROPS_CATALOG).toHaveLength(25);
+  it('gère le catalogue Électro & Déco (28 objets, TV 43"-75", persistance JSON) sans polluer la fiche de débit ni le calepinage', () => {
+    expect(PROPS_CATALOG).toHaveLength(28);
+    expect(PROPS_CATALOG_BY_TYPE.refrigerateur_encastrable).toBeDefined();
+    expect(PROPS_CATALOG_BY_TYPE.congelateur_armoire).toBeDefined();
+    expect(PROPS_CATALOG_BY_TYPE.congelateur_coffre).toBeDefined();
     expect(Object.keys(TV_SIZE_PRESETS_MM).map(Number)).toEqual([43, 55, 65, 75]);
 
     const baseDoc = createCuisineEnLTemplate();

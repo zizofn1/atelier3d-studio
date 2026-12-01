@@ -10,6 +10,7 @@ import { getMaterialById } from '@/data/materialsCatalog';
 import { generateModuleOutput } from '@/engine/carpentry';
 import { rotateEdges90CW } from './edgeRotation';
 import { FR } from '@/i18n/fr';
+import { getAllProjectModules } from '@/utils/projectSpaces';
 import { roundMm } from '@/utils/units';
 
 function edgeThicknessMm(code: EdgeBandingCode): number {
@@ -91,7 +92,7 @@ export function buildCutlist(doc: ProjectDocument): CutlistItem[] {
   const items: CutlistItem[] = [];
   const groupIndexByKey = new Map<string, number>();
 
-  for (const mod of doc.modules) {
+  for (const { spaceId, spaceName, isMultiSpace, module: mod } of getAllProjectModules(doc)) {
     const output = generateModuleOutput(mod, doc.defaultCarpentry);
     const deductEdges = Boolean(
       mod.overrides?.deductEdgeBandingThickness ?? doc.defaultCarpentry.deductEdgeBandingThickness
@@ -103,6 +104,7 @@ export function buildCutlist(doc: ProjectDocument): CutlistItem[] {
       const edgeLengths = computePanelEdgeLengthsMm(lengthMm, widthMm, edges);
 
       const groupKey = [
+        spaceId,
         mod.id,
         panel.nameFr,
         panel.materialId,
@@ -126,10 +128,11 @@ export function buildCutlist(doc: ProjectDocument): CutlistItem[] {
       }
 
       groupIndexByKey.set(groupKey, items.length);
+      const refLabel = isMultiSpace ? `${spaceName} · ${mod.ref}` : mod.ref;
       items.push({
-        id: `${mod.ref}-${panel.id}`,
+        id: isMultiSpace ? `${spaceId}-${mod.ref}-${panel.id}` : `${mod.ref}-${panel.id}`,
         moduleId: mod.id,
-        moduleRef: mod.ref,
+        moduleRef: refLabel,
         moduleNameFr: mod.nameFr,
         partNameFr: panel.nameFr,
         materialId: panel.materialId,

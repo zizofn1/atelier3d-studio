@@ -635,6 +635,7 @@ export function buildWallElevationDrawing2D(
       mod.type === 'caisson_haut' ||
       mod.type === 'meuble_haut_vitre' ||
       mod.type === 'caisson_haut_angle' ||
+      mod.type === 'caisson_haut_angle_l' ||
       mod.type === 'caisson_haut_angle_aveugle' ||
       mod.type === 'caisson_sur_frigo' ||
       mod.type === 'caisson_haut_relevant' ||

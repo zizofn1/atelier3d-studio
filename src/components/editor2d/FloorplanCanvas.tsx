@@ -63,7 +63,6 @@ export function FloorplanCanvas() {
   const moveCeilingSpotsBatch = useProjectStore((s) => s.moveCeilingSpotsBatch);
   const removeCeilingSpot = useProjectStore((s) => s.removeCeilingSpot);
   const removeCeilingSpotsBatch = useProjectStore((s) => s.removeCeilingSpotsBatch);
-  const setDocument = useProjectStore((s) => s.setDocument);
 
   const selectedId = useUIStore((s) => s.selectedId);
   const selectedIds = useUIStore((s) => s.selectedIds);
@@ -253,7 +252,13 @@ export function FloorplanCanvas() {
               { ...mod, rotationYRad: nextRot },
               doc.walls,
               doc.modules,
-              { ceilingHeightMm: doc.ceilingHeightMm, preserveRotation: true }
+              {
+                ceilingHeightMm: doc.ceilingHeightMm,
+                preserveRotation: true,
+                utilities: doc.utilities,
+                props: doc.props,
+                applianceCabinetGapMm: useUIStore.getState().applianceCabinetGapMm,
+              }
             );
             updateModule(mod.id, {
               rotationYRad: nextRot,
@@ -275,6 +280,8 @@ export function FloorplanCanvas() {
                 freePlacement: useUIStore.getState().freePlacementMode,
                 ceilingHeightMm: doc.ceilingHeightMm,
                 preserveRotation: true,
+                utilities: doc.utilities,
+                applianceCabinetGapMm: useUIStore.getState().applianceCabinetGapMm,
               }
             );
             updateProp(prop.id, {
@@ -611,7 +618,6 @@ export function FloorplanCanvas() {
       const prevDrag = dragRef.current;
       if (prevDrag && 'moved' in prevDrag && prevDrag.moved) {
         resumeHistory();
-        setDocument({ ...useProjectStore.getState().document });
       }
       dragRef.current = null;
       setMarqueeBox(null);
@@ -779,10 +785,7 @@ export function FloorplanCanvas() {
     if (drag.kind === 'module') {
       const mod = doc.modules.find((m) => m.id === drag.moduleId);
       if (!mod) return;
-      if (!drag.moved) {
-        pauseHistory();
-        drag.moved = true;
-      }
+      const isFirstMove = !drag.moved;
       const rawX = snapGrid ? snapFloorplanValue(worldPt[0] - drag.offsetX, 10) : worldPt[0] - drag.offsetX;
       const rawZ = snapGrid ? snapFloorplanValue(worldPt[1] - drag.offsetZ, 10) : worldPt[1] - drag.offsetZ;
       const snapped = snapModulePosition(
@@ -792,6 +795,9 @@ export function FloorplanCanvas() {
         {
           ceilingHeightMm: doc.ceilingHeightMm,
           preserveRotation: Boolean(userOrientedIds[mod.id]),
+          utilities: doc.utilities,
+          props: doc.props,
+          applianceCabinetGapMm: useUIStore.getState().applianceCabinetGapMm,
         }
       );
       setSnapGuides(snapped.guides);
@@ -802,13 +808,14 @@ export function FloorplanCanvas() {
         rotationYRad: snapped.rotationYRad,
         attachedWallId: snapped.attachedWallId,
       });
-    } else if (drag.kind === 'prop') {
-      const prop = (doc.props ?? []).find((p) => p.id === drag.propId);
-      if (!prop) return;
-      if (!drag.moved) {
+      if (isFirstMove) {
         pauseHistory();
         drag.moved = true;
       }
+    } else if (drag.kind === 'prop') {
+      const prop = (doc.props ?? []).find((p) => p.id === drag.propId);
+      if (!prop) return;
+      const isFirstMove = !drag.moved;
       const rawX = snapGrid ? snapFloorplanValue(worldPt[0] - drag.offsetX, 10) : worldPt[0] - drag.offsetX;
       const rawZ = snapGrid ? snapFloorplanValue(worldPt[1] - drag.offsetZ, 10) : worldPt[1] - drag.offsetZ;
       const freeOverride = useUIStore.getState().freePlacementMode || e.altKey;
@@ -820,6 +827,8 @@ export function FloorplanCanvas() {
           freePlacement: freeOverride,
           ceilingHeightMm: doc.ceilingHeightMm,
           preserveRotation: Boolean(userOrientedIds[prop.id]),
+          utilities: doc.utilities,
+          applianceCabinetGapMm: useUIStore.getState().applianceCabinetGapMm,
         }
       );
       setSnapGuides(snapped.guides ?? []);
@@ -830,11 +839,12 @@ export function FloorplanCanvas() {
         rotationYRad: snapped.rotationYRad,
         attachedWallId: snapped.attachedWallId,
       });
-    } else if (drag.kind === 'rotate') {
-      if (!drag.moved) {
+      if (isFirstMove) {
         pauseHistory();
         drag.moved = true;
       }
+    } else if (drag.kind === 'rotate') {
+      const isFirstMove = !drag.moved;
       // Compute angle from entity center to pointer; front local +Z corresponds to rotationYRad = 0
       const rawRad = Math.atan2(worldPt[0] - drag.centerX, worldPt[1] - drag.centerZ);
       let deg = ((rawRad * 180) / Math.PI + 360) % 360;
@@ -893,6 +903,10 @@ export function FloorplanCanvas() {
         }
       }
       setRotationBadge({ x: worldPt[0], z: worldPt[1], deg: Math.round(deg) });
+      if (isFirstMove) {
+        pauseHistory();
+        drag.moved = true;
+      }
     } else if (drag.kind === 'marquee') {
       const distPx = Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY);
       if (distPx >= 6) {
@@ -1026,8 +1040,6 @@ export function FloorplanCanvas() {
         setMarqueeBox(null);
       } else if ('moved' in drag && drag.moved) {
         resumeHistory();
-        // Trigger one clean snapshot commit
-        setDocument({ ...useProjectStore.getState().document });
       }
       dragRef.current = null;
       setSnapGuides([]);
@@ -1284,7 +1296,13 @@ export function FloorplanCanvas() {
                       { ...mod, rotationYRad: nextRot },
                       doc.walls,
                       doc.modules,
-                      { ceilingHeightMm: doc.ceilingHeightMm, preserveRotation: true }
+                      {
+                ceilingHeightMm: doc.ceilingHeightMm,
+                preserveRotation: true,
+                utilities: doc.utilities,
+                props: doc.props,
+                applianceCabinetGapMm: useUIStore.getState().applianceCabinetGapMm,
+              }
                     );
                     updateModule(mod.id, {
                       rotationYRad: nextRot,
@@ -1715,6 +1733,10 @@ export function FloorplanCanvas() {
                 m.type === 'caisson_haut' ||
                 m.type === 'meuble_haut_vitre' ||
                 m.type === 'caisson_haut_angle' ||
+                m.type === 'caisson_haut_angle_l' ||
+                m.type === 'caisson_haut_angle_aveugle' ||
+                m.type === 'caisson_sur_frigo' ||
+                m.type === 'caisson_haut_relevant' ||
                 m.type === 'armoire_miroir_led'
               ) {
                 return plan2dFilters.upper;
@@ -1757,6 +1779,10 @@ export function FloorplanCanvas() {
               m.type === 'caisson_haut' ||
               m.type === 'meuble_haut_vitre' ||
               m.type === 'caisson_haut_angle' ||
+              m.type === 'caisson_haut_angle_l' ||
+              m.type === 'caisson_haut_angle_aveugle' ||
+              m.type === 'caisson_sur_frigo' ||
+              m.type === 'caisson_haut_relevant' ||
               m.type === 'armoire_miroir_led';
 
             const fill = isColliding

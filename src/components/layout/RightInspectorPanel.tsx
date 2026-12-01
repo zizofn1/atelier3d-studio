@@ -476,6 +476,38 @@ export function RightInspectorPanel() {
               </div>
             </div>
 
+            <div className="space-y-2 rounded-lg border border-atelier-border bg-atelier-surface-2 p-2.5">
+              <div className="text-xs font-semibold text-atelier-accent-text">
+                Dimensions (lot)
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <DimField
+                  label={FR.inspector.height}
+                  valueMm={multiModules[0].heightMm}
+                  unit={displayUnit}
+                  testId="batch-input-height"
+                  minMm={16}
+                  onCommit={(heightMm) => updateModulesBatch(selectedIds, { heightMm })}
+                />
+                <DimField
+                  label={FR.inspector.depth}
+                  valueMm={multiModules[0].depthMm}
+                  unit={displayUnit}
+                  testId="batch-input-depth"
+                  minMm={8}
+                  onCommit={(depthMm) => updateModulesBatch(selectedIds, { depthMm })}
+                />
+                <DimField
+                  label={FR.inspector.elevationY}
+                  valueMm={multiModules[0].yMm}
+                  unit={displayUnit}
+                  testId="batch-input-y"
+                  minMm={0}
+                  onCommit={(yMm) => updateModulesBatch(selectedIds, { yMm })}
+                />
+              </div>
+            </div>
+
             <label className="block space-y-1">
               <span className="text-atelier-muted">Matériau façade (lot)</span>
               <select
@@ -761,6 +793,39 @@ export function RightInspectorPanel() {
                 />
               </div>
 
+              {(selected.entity.type === 'caisson_angle' ||
+                selected.entity.type === 'caisson_angle_l' ||
+                selected.entity.type === 'caisson_haut_angle_l' ||
+                selected.entity.type === 'caisson_angle_pan_coupe' ||
+                selected.entity.type === 'caisson_haut_angle') && (
+                <DimField
+                  label="Profondeur d'angle (aile)"
+                  valueMm={
+                    selected.entity.cornerDepthMm ??
+                    (selected.entity.type === 'caisson_angle_pan_coupe' ||
+                    selected.entity.type === 'caisson_haut_angle'
+                      ? Math.min(
+                          Math.round(Math.min(selected.entity.widthMm, selected.entity.depthMm) * 0.45),
+                          selected.entity.type === 'caisson_haut_angle' ? 320 : 350
+                        )
+                      : selected.entity.type === 'caisson_haut_angle_l'
+                        ? Math.min(350, Math.round(Math.min(selected.entity.widthMm, selected.entity.depthMm) * 0.67))
+                        : Math.min(600, Math.round(Math.min(selected.entity.widthMm, selected.entity.depthMm) * 0.67)))
+                  }
+                  unit={displayUnit}
+                  testId="inspector-input-corner-depth"
+                  minMm={120}
+                  onCommit={(cornerDepthMm) =>
+                    updateModule(selected.entity.id, {
+                      cornerDepthMm: Math.min(
+                        Math.max(120, Math.min(selected.entity.widthMm, selected.entity.depthMm) - 80),
+                        cornerDepthMm
+                      ),
+                    })
+                  }
+                />
+              )}
+
               {selectedFitSolution && (
                 <div
                   data-testid="inspector-autofit-card"
@@ -901,6 +966,26 @@ export function RightInspectorPanel() {
                   onCommit={(zMm) => updateModule(selected.entity.id, { zMm })}
                 />
               </div>
+
+              {(selected.entity.type === 'plan_de_travail' ||
+                selected.entity.type === 'ilot_central') && (
+                <label className="flex cursor-pointer items-center justify-between gap-2 rounded-md border border-atelier-border bg-atelier-panel px-2.5 py-2 text-xs">
+                  <span className="font-medium text-atelier-fg">
+                    Découpe poteau (encoche plan de travail)
+                  </span>
+                  <input
+                    type="checkbox"
+                    data-testid="toggle-worktop-poteau-cutout"
+                    checked={selected.entity.worktopPoteauCutout === true}
+                    onChange={(e) =>
+                      updateModule(selected.entity.id, {
+                        worktopPoteauCutout: e.target.checked,
+                      })
+                    }
+                    className="h-4 w-4 rounded border-atelier-border accent-atelier-accent"
+                  />
+                </label>
+              )}
             </InspectorSection>
 
             <InspectorSection titleFr="Matériaux & Finitions" defaultOpen>
@@ -1547,43 +1632,55 @@ export function RightInspectorPanel() {
                 </div>
               )}
 
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-atelier-fg">
-                <input
-                  type="checkbox"
-                  checked={Boolean(selected.entity.ledUnder)}
-                  onChange={(e) =>
-                    updateModule(selected.entity.id, { ledUnder: e.target.checked })
-                  }
-                  className="accent-atelier-accent"
-                />
-                <span>{FR.inspector.ledUnder}</span>
-              </label>
+              {(() => {
+                const isDefaultLedUnder =
+                  selected.entity.type === 'caisson_haut' ||
+                  selected.entity.type === 'meuble_haut_vitre' ||
+                  selected.entity.type === 'caisson_haut_angle' ||
+                  selected.entity.type === 'caisson_haut_angle_l' ||
+                  selected.entity.type === 'caisson_haut_angle_aveugle' ||
+                  selected.entity.type === 'caisson_haut_relevant' ||
+                  selected.entity.type === 'armoire_miroir_led';
+                const isLedUnderActive =
+                  selected.entity.ledUnder !== undefined
+                    ? selected.entity.ledUnder
+                    : isDefaultLedUnder;
+                return (
+                  <>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-atelier-fg">
+                      <input
+                        type="checkbox"
+                        data-testid="inspector-led-under"
+                        checked={isLedUnderActive}
+                        onChange={(e) =>
+                          updateModule(selected.entity.id, { ledUnder: e.target.checked })
+                        }
+                        className="accent-atelier-accent"
+                      />
+                      <span>{FR.inspector.ledUnder}</span>
+                    </label>
 
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-atelier-fg">
-                <input
-                  type="checkbox"
-                  data-testid="inspector-led-interior"
-                  checked={Boolean(selected.entity.ledInterior)}
-                  onChange={(e) =>
-                    updateModule(selected.entity.id, {
-                      ledInterior: e.target.checked,
-                      ...(e.target.checked && selected.entity.ledInteriorWrap === undefined
-                        ? { ledInteriorWrap: true }
-                        : {}),
-                    })
-                  }
-                  className="accent-atelier-accent"
-                />
-                <span>{FR.inspector.ledInterior}</span>
-              </label>
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-atelier-fg">
+                      <input
+                        type="checkbox"
+                        data-testid="inspector-led-interior"
+                        checked={Boolean(selected.entity.ledInterior)}
+                        onChange={(e) =>
+                          updateModule(selected.entity.id, {
+                            ledInterior: e.target.checked,
+                            ...(e.target.checked && selected.entity.ledInteriorWrap === undefined
+                              ? { ledInteriorWrap: true }
+                              : {}),
+                          })
+                        }
+                        className="accent-atelier-accent"
+                      />
+                      <span>{FR.inspector.ledInterior}</span>
+                    </label>
 
-              {(selected.entity.ledInterior ||
-                selected.entity.ledUnder ||
-                selected.entity.type === 'meuble_vitrine' ||
-                selected.entity.type === 'caisson_haut' ||
-                selected.entity.type === 'meuble_haut_vitre' ||
-                selected.entity.type === 'caisson_haut_angle_aveugle' ||
-                selected.entity.type === 'caisson_haut_relevant') && (
+                    {(selected.entity.ledInterior ||
+                      isLedUnderActive ||
+                      selected.entity.type === 'meuble_vitrine') && (
                 <div
                   data-testid="inspector-led-settings"
                   className="space-y-2 rounded-md border border-atelier-accent/40 bg-atelier-accent/10 p-2.5 text-xs"
@@ -1671,6 +1768,9 @@ export function RightInspectorPanel() {
                   </div>
                 </div>
               )}
+                  </>
+                );
+              })()}
             </InspectorSection>
 
             <button

@@ -37,8 +37,15 @@ export {
 } from './wallMath';
 
 export {
+  computeWorktopPoteauCutoutSubRects,
+  type WorktopSubRect,
+} from './worktopCutout';
+
+export {
   computeMultiModuleSpacingMoves,
   findInteriorSpawnPosition,
+  isPoteauVirtualWallId,
+  poteauxToWallMetrics,
   snapModulePosition,
   snapPropPosition,
   type InteriorSpawnResult,

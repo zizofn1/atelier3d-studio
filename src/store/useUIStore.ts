@@ -75,6 +75,18 @@ export interface UIStoreState {
   rightPanelOpen: boolean;
   freePlacementMode: boolean;
   autoUtilitiesEnabled: boolean;
+  /** Default clearance (mm) between floor appliances and adjacent cabinets (default 20 mm = 2 cm). */
+  applianceCabinetGapMm: number;
+  /** Saved camera angles for multi-view batch Blender rendering. */
+  cyclesCameraViews: Array<{
+    id: string;
+    label: string;
+    pose: {
+      positionMm: [number, number, number];
+      targetMm: [number, number, number];
+      fovDeg: number;
+    };
+  }>;
   plan2dFilters: Plan2dFilters;
   showCeilingSpots2D: boolean;
   userOrientedIds: Record<string, boolean>;
@@ -141,6 +153,17 @@ export interface UIStoreState {
   toggleFreePlacementMode: () => void;
   setAutoUtilitiesEnabled: (enabled: boolean) => void;
   toggleAutoUtilitiesEnabled: () => void;
+  setApplianceCabinetGapMm: (gapMm: number) => void;
+  addCyclesCameraView: (
+    pose: {
+      positionMm: [number, number, number];
+      targetMm: [number, number, number];
+      fovDeg: number;
+    },
+    label?: string
+  ) => void;
+  removeCyclesCameraView: (id: string) => void;
+  clearCyclesCameraViews: () => void;
   togglePlan2dFilter: (key: keyof Plan2dFilters) => void;
   resetPlan2dFilters: () => void;
   toggleShowCeilingSpots2D: () => void;
@@ -205,6 +228,8 @@ export const useUIStore = create<UIStoreState>()((set) => ({
   rightPanelOpen: isInitialWideScreen,
   freePlacementMode: false,
   autoUtilitiesEnabled: true,
+  applianceCabinetGapMm: 20,
+  cyclesCameraViews: [],
   plan2dFilters: { base: true, upper: true, surfaces: true, props: true },
   showCeilingSpots2D: true,
   userOrientedIds: {},
@@ -402,6 +427,28 @@ export const useUIStore = create<UIStoreState>()((set) => ({
   setAutoUtilitiesEnabled: (autoUtilitiesEnabled) => set({ autoUtilitiesEnabled }),
   toggleAutoUtilitiesEnabled: () =>
     set((s) => ({ autoUtilitiesEnabled: !s.autoUtilitiesEnabled })),
+  setApplianceCabinetGapMm: (gapMm) =>
+    set({
+      applianceCabinetGapMm: Number.isFinite(gapMm)
+        ? Math.max(0, Math.min(200, Math.round(gapMm)))
+        : 20,
+    }),
+  addCyclesCameraView: (pose, label) =>
+    set((s) => {
+      const idx = s.cyclesCameraViews.length + 1;
+      const id = `view-${Date.now()}-${idx}`;
+      return {
+        cyclesCameraViews: [
+          ...s.cyclesCameraViews,
+          { id, label: label ?? `Vue ${idx}`, pose },
+        ],
+      };
+    }),
+  removeCyclesCameraView: (id) =>
+    set((s) => ({
+      cyclesCameraViews: s.cyclesCameraViews.filter((v) => v.id !== id),
+    })),
+  clearCyclesCameraViews: () => set({ cyclesCameraViews: [] }),
   togglePlan2dFilter: (key) =>
     set((s) => ({
       plan2dFilters: {

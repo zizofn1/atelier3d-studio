@@ -285,7 +285,12 @@ export function ElevationView() {
       },
       doc.walls,
       doc.modules,
-      { ceilingHeightMm: doc.ceilingHeightMm }
+      {
+        ceilingHeightMm: doc.ceilingHeightMm,
+        utilities: doc.utilities,
+        props: doc.props,
+        applianceCabinetGapMm: useUIStore.getState().applianceCabinetGapMm,
+      }
     );
 
     // Keep module projected onto this wall in invariant Elevation frame

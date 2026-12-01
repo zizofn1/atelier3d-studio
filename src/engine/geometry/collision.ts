@@ -42,15 +42,23 @@ export function moduleToOBB2D(
  * (`caisson_angle_l`, `caisson_angle`) so their empty front-left recess does not cause false collisions.
  */
 export function moduleToFootprints2D(
-  mod: Pick<ModuleInstance, 'type' | 'xMm' | 'zMm' | 'widthMm' | 'depthMm' | 'rotationYRad' | 'doorCount'>
+  mod: Pick<
+    ModuleInstance,
+    'type' | 'xMm' | 'zMm' | 'widthMm' | 'depthMm' | 'rotationYRad' | 'doorCount' | 'cornerDepthMm'
+  >
 ): OBB2D[] {
-  if (mod.type !== 'caisson_angle_l') {
+  if (mod.type !== 'caisson_angle_l' && mod.type !== 'caisson_haut_angle_l') {
     return [moduleToOBB2D(mod)];
   }
   const { axisX, axisZ } = getModuleAxes2D(mod.rotationYRad);
   const W = mod.widthMm;
   const D = mod.depthMm;
-  const W_wing = computeLCornerWingMm(W, D);
+  const W_wing = computeLCornerWingMm(
+    W,
+    D,
+    mod.type === 'caisson_haut_angle_l' ? 350 : undefined,
+    mod.cornerDepthMm
+  );
   const recessX = -W / 2 + (W - W_wing);
   const recessZ = -D / 2 + W_wing;
   const northDepth = Math.max(80, recessZ - (-D / 2));
@@ -188,6 +196,13 @@ export function detectProjectCollisions(
     const mod = modules[i];
     const fpM = footprints[i];
     for (const util of structuralUtils) {
+      if (
+        util.kind === 'poteau' &&
+        mod.worktopPoteauCutout === true &&
+        (mod.type === 'plan_de_travail' || mod.type === 'ilot_central')
+      ) {
+        continue;
+      }
       const yOv = testYOverlap(
         mod.yMm,
         mod.yMm + mod.heightMm,

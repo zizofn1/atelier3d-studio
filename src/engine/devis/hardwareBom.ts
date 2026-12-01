@@ -6,6 +6,7 @@ import type {
 } from '@/types';
 import { generateModuleOutput } from '@/engine/carpentry';
 import { FR } from '@/i18n/fr';
+import { getAllProjectModules } from '@/utils/projectSpaces';
 import { roundCurrency } from '@/utils/currency';
 import { roundMm } from '@/utils/units';
 
@@ -45,7 +46,7 @@ export function buildHardwareBom(
 ): HardwareBomItem[] {
   const totals = new Map<HardwareKind, number>();
 
-  for (const mod of doc.modules) {
+  for (const { module: mod } of getAllProjectModules(doc)) {
     const out = generateModuleOutput(mod, doc.defaultCarpentry);
     for (const req of out.hardware) {
       if (req.quantity <= 0) continue;

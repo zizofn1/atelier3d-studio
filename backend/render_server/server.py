@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
@@ -36,6 +36,8 @@ WORK_ROOT = Path(os.environ.get("ATELIER3D_WORK_DIR", tempfile.gettempdir())) / 
 WORK_ROOT.mkdir(parents=True, exist_ok=True)
 RESULT_CACHE_DIR = WORK_ROOT / "result_cache"
 RESULT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+PROJECTS_DIR = WORK_ROOT / "projects"
+PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 MAX_RESULT_CACHE_FILES = 64
 HARD_RENDER_TIMEOUT_SECONDS = 180.0
 
@@ -633,3 +635,62 @@ async def get_render_image(job_id: str, x_api_key: Optional[str] = Header(defaul
         media_type="image/png",
         filename=f"rendu-studio-{job_id}.png",
     )
+
+
+def _safe_project_path(project_id: str) -> Path:
+    safe_id = "".join(ch for ch in project_id if ch.isalnum() or ch in ("-", "_"))
+    if not safe_id or safe_id != project_id:
+        raise HTTPException(status_code=400, detail="Identifiant de projet invalide.")
+    return PROJECTS_DIR / f"{safe_id}.a3d"
+
+
+@app.get("/api/projects")
+async def list_server_projects(x_api_key: Optional[str] = Header(default=None)):
+    check_auth(x_api_key)
+    records: list[dict] = []
+    for path in PROJECTS_DIR.glob("*.a3d"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("id") and data.get("document"):
+                records.append(data)
+        except Exception:
+            continue
+    records.sort(key=lambda r: str(r.get("updatedAt", "")), reverse=True)
+    return {"projects": records}
+
+
+@app.get("/api/projects/{project_id}")
+async def get_server_project(project_id: str, x_api_key: Optional[str] = Header(default=None)):
+    check_auth(x_api_key)
+    path = _safe_project_path(project_id)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Projet introuvable sur le serveur.")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {"project": data}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Lecture du projet impossible : {exc}")
+
+
+@app.put("/api/projects/{project_id}")
+async def save_server_project(
+    project_id: str,
+    payload: dict = Body(...),
+    x_api_key: Optional[str] = Header(default=None),
+):
+    check_auth(x_api_key)
+    path = _safe_project_path(project_id)
+    if not isinstance(payload, dict) or payload.get("id") != project_id or not payload.get("document"):
+        raise HTTPException(status_code=400, detail="Format de projet .a3d invalide.")
+    tmp = PROJECTS_DIR / f".{project_id}.{uuid.uuid4().hex[:6]}.tmp"
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    return {"ok": True, "id": project_id, "extension": ".a3d"}
+
+
+@app.delete("/api/projects/{project_id}")
+async def delete_server_project(project_id: str, x_api_key: Optional[str] = Header(default=None)):
+    check_auth(x_api_key)
+    path = _safe_project_path(project_id)
+    path.unlink(missing_ok=True)
+    return {"ok": True, "id": project_id}

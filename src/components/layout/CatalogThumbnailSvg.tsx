@@ -32,6 +32,7 @@ export function CatalogThumbnailSvg({ kind, type, size = 34 }: CatalogThumbnailS
       t === 'caisson_haut' ||
       t === 'meuble_haut_vitre' ||
       t === 'caisson_haut_angle' ||
+      t === 'caisson_haut_angle_l' ||
       t === 'caisson_haut_angle_aveugle' ||
       t === 'caisson_sur_frigo' ||
       t === 'caisson_haut_relevant' ||
@@ -157,6 +158,13 @@ export function CatalogThumbnailSvg({ kind, type, size = 34 }: CatalogThumbnailS
           <line x1={leftX + 8} y1={topY + depthShiftY} x2={rightX - 10} y2={botY} stroke="#0f172a" strokeWidth="1.4" strokeDasharray="3 2" />
         )}
 
+        {(t === 'caisson_angle_l' || t === 'caisson_haut_angle_l') && (
+          <>
+            <line x1={(leftX + rightX - 4) / 2} y1={topY + depthShiftY + 1} x2={(leftX + rightX - 4) / 2} y2={botY - 1} stroke="#0f172a" strokeWidth="1.4" />
+            <path d={`M ${leftX + 4} ${topY + depthShiftY + 4} L ${(leftX + rightX - 4) / 2 - 2} ${topY + depthShiftY + 4} L ${(leftX + rightX - 4) / 2 - 2} ${botY - 4}`} fill="none" stroke="#64748b" strokeWidth="1.2" strokeDasharray="2 2" />
+          </>
+        )}
+
         {(t === 'caisson_angle_aveugle' || t === 'caisson_haut_angle_aveugle') && (
           <>
             <rect x={leftX + 1} y={topY + depthShiftY + 1} width={14} height={botY - topY - depthShiftY - 2} fill="#94a3b8" fillOpacity="0.45" />
@@ -199,15 +207,22 @@ export function CatalogThumbnailSvg({ kind, type, size = 34 }: CatalogThumbnailS
     switch (t) {
       case 'refrigerateur':
       case 'refrigerateur_americain':
+      case 'refrigerateur_encastrable':
         return (
           <>
-            <rect x={t === 'refrigerateur_americain' ? 12 : 18} y={8} width={t === 'refrigerateur_americain' ? 40 : 28} height={48} rx="2" fill="#cbd5e1" stroke="#0f172a" strokeWidth="1.6" />
+            <rect x={t === 'refrigerateur_americain' ? 12 : 18} y={8} width={t === 'refrigerateur_americain' ? 40 : 28} height={48} rx="2" fill={t === 'refrigerateur_encastrable' ? '#e2e8f0' : '#cbd5e1'} stroke="#0f172a" strokeWidth="1.6" />
             {t === 'refrigerateur_americain' ? (
               <>
                 <line x1={32} y1={9} x2={32} y2={55} stroke="#0f172a" strokeWidth="1.5" />
                 <rect x={16} y={21} width={10} height={14} rx="1" fill="#1e293b" />
                 <line x1={29} y1={16} x2={29} y2={42} stroke="#475569" strokeWidth="1.8" />
                 <line x1={35} y1={16} x2={35} y2={42} stroke="#475569" strokeWidth="1.8" />
+              </>
+            ) : t === 'refrigerateur_encastrable' ? (
+              <>
+                <line x1={19} y1={37} x2={45} y2={37} stroke="#0f172a" strokeWidth="1.5" />
+                <line x1={22} y1={35} x2={42} y2={35} stroke="#64748b" strokeWidth="1.4" />
+                <rect x={27} y={10} width={10} height={2.5} rx="0.8" fill="#0ea5e9" />
               </>
             ) : (
               <>
@@ -216,6 +231,26 @@ export function CatalogThumbnailSvg({ kind, type, size = 34 }: CatalogThumbnailS
                 <line x1={22} y1={41} x2={22} y2={51} stroke="#475569" strokeWidth="1.8" />
               </>
             )}
+          </>
+        );
+      case 'congelateur_armoire':
+        return (
+          <>
+            <rect x={18} y={8} width={28} height={48} rx="2" fill="#e2e8f0" stroke="#0f172a" strokeWidth="1.6" />
+            <rect x={25} y={11} width={14} height={4} rx="1" fill="#1e293b" />
+            <line x1={28} y1={13} x2={36} y2={13} stroke="#38bdf8" strokeWidth="1.5" />
+            <line x1={22} y1={20} x2={22} y2={44} stroke="#475569" strokeWidth="2" />
+            <line x1={20} y1={52} x2={44} y2={52} stroke="#64748b" strokeWidth="1.4" />
+          </>
+        );
+      case 'congelateur_coffre':
+        return (
+          <>
+            <rect x={10} y={24} width={44} height={28} rx="2" fill="#e2e8f0" stroke="#0f172a" strokeWidth="1.6" />
+            <rect x={10} y={20} width={44} height={6} rx="1.5" fill="#f8fafc" stroke="#0f172a" strokeWidth="1.5" />
+            <rect x={26} y={25} width={12} height={2.5} rx="0.8" fill="#64748b" />
+            <rect x={42} y={42} width={8} height={5} rx="1" fill="#1e293b" />
+            <circle cx={45} cy={44.5} r="1" fill="#38bdf8" />
           </>
         );
       case 'plaque_cuisson':

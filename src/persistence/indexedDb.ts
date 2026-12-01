@@ -3,6 +3,12 @@ import type { ProjectDocument, SavedProjectRecord } from '@/types';
 import { createCuisineEnLTemplate } from '@/data/templates/cuisineEnL';
 import { createDressingSurMesureTemplate } from '@/data/templates/dressingSurMesure';
 import { generateId } from '@/utils/id';
+import {
+  deleteServerProject,
+  fetchServerProject,
+  fetchServerProjects,
+  pushProjectToServer,
+} from './serverProjects';
 import { generateThumbnailDataUrl } from './thumbnail';
 
 const DB_NAME = 'atelier3d_projects';
@@ -261,34 +267,64 @@ export function resetInMemoryProjectStore(): void {
 }
 
 export async function listProjects(): Promise<SavedProjectRecord[]> {
+  const merged = new Map<string, SavedProjectRecord>();
   const db = await getDb();
   if (db) {
     try {
       const all = await db.getAll(STORE_NAME);
-      return sortByNewest(all);
+      for (const rec of all) merged.set(rec.id, rec);
     } catch (err) {
       console.warn('[Atelier3D] Lecture IndexedDB échouée, repli mirror :', err);
       reportStorageWarning('indexeddb_unavailable');
     }
+  } else {
+    for (const rec of readAllMirroredProjects().values()) {
+      merged.set(rec.id, rec);
+    }
+    for (const rec of memoryFallback.values()) {
+      merged.set(rec.id, rec);
+    }
   }
-  const records = readAllMirroredProjects();
-  for (const record of memoryFallback.values()) {
-    records.set(record.id, record);
+
+  // Merge shared projects from server so everyone connected sees saved projects
+  const remote = await fetchServerProjects();
+  if (remote) {
+    for (const rec of remote) {
+      const existing = merged.get(rec.id);
+      if (!existing || rec.updatedAt > existing.updatedAt) {
+        merged.set(rec.id, rec);
+        if (db) {
+          void db.put(STORE_NAME, rec).catch(() => {});
+        }
+      }
+    }
   }
-  return sortByNewest(Array.from(records.values()));
+
+  return sortByNewest(Array.from(merged.values()));
 }
 
 export async function getProject(id: string): Promise<SavedProjectRecord | null> {
+  let local: SavedProjectRecord | null = null;
   const db = await getDb();
   if (db) {
     try {
-      return (await db.get(STORE_NAME, id)) ?? null;
+      local = (await db.get(STORE_NAME, id)) ?? null;
     } catch (err) {
       console.warn(`[Atelier3D] Lecture IndexedDB échouée pour ${id}, repli mirror :`, err);
       reportStorageWarning('indexeddb_unavailable');
     }
+  } else {
+    local = memoryFallback.get(id) ?? readSingleMirroredProject(id) ?? null;
   }
-  return memoryFallback.get(id) ?? readSingleMirroredProject(id) ?? null;
+
+  const remote = await fetchServerProject(id);
+  if (remote && (!local || remote.updatedAt > local.updatedAt)) {
+    if (db) {
+      void db.put(STORE_NAME, remote).catch(() => {});
+    }
+    return remote;
+  }
+  return local;
 }
 
 export async function saveProject(
@@ -307,6 +343,7 @@ export async function saveProject(
       await db.put(STORE_NAME, record);
       writeMirroredRecord(record);
       writeLastProjectId(record.id);
+      void pushProjectToServer(record);
       return record;
     } catch (err) {
       console.warn('[Atelier3D] Écriture IndexedDB échouée, repli mémoire/mirror :', err);
@@ -317,6 +354,7 @@ export async function saveProject(
   memoryFallback.set(record.id, record);
   writeMirroredRecord(record);
   writeLastProjectId(record.id);
+  void pushProjectToServer(record);
   return record;
 }
 
@@ -362,6 +400,7 @@ export async function deleteProject(id: string): Promise<void> {
       removeMirroredRecord(id);
       clearLastProjectId(id);
       memoryFallback.delete(id);
+      void deleteServerProject(id);
       return;
     } catch {
       // Fallback below
@@ -370,6 +409,7 @@ export async function deleteProject(id: string): Promise<void> {
   memoryFallback.delete(id);
   removeMirroredRecord(id);
   clearLastProjectId(id);
+  void deleteServerProject(id);
 }
 
 export async function ensureStarterProjects(): Promise<SavedProjectRecord[]> {

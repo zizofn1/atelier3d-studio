@@ -20,6 +20,11 @@ import { nextPropRef } from '@/data/propsCatalog';
 import { createCuisineEnLTemplate } from '@/data/templates/cuisineEnL';
 import { createDressingSurMesureTemplate } from '@/data/templates/dressingSurMesure';
 import {
+  applySpaceToDocument,
+  createEmptyProjectSpace,
+  getSyncedProjectSpaces,
+} from '@/utils/projectSpaces';
+import {
   DEFAULT_SPOT_INTENSITY,
   analyzeWalls,
   buildCeilingSpotPreset,
@@ -108,6 +113,12 @@ export interface ProjectStoreState {
   updateNestingConfig: (patch: Partial<NestingConfig>) => void;
   updateVideoStudio: (patch: Partial<VideoStudioConfig>) => void;
   setVideoStudio: (config: VideoStudioConfig) => void;
+
+  // Multi-conception spaces inside a single client project
+  addSpace: (name?: string) => string;
+  switchSpace: (spaceId: string) => void;
+  renameSpace: (spaceId: string, name: string) => void;
+  removeSpace: (spaceId: string) => void;
 }
 
 export type TemporalProjectSlice = Pick<ProjectStoreState, 'document'>;
@@ -972,6 +983,66 @@ export const useProjectStore = create<ProjectStoreState>()(
             videoStudio: config,
           }),
         }));
+      },
+
+      addSpace: (name) => {
+        const currentDoc = get().document;
+        const synced = getSyncedProjectSpaces(currentDoc);
+        const label = (name?.trim() || `Conception ${synced.length + 1}`).slice(0, 60);
+        const newSpace = createEmptyProjectSpace(label, currentDoc);
+        const nextSpaces = [...synced, newSpace];
+        set({
+          document: touchDocument(applySpaceToDocument(currentDoc, newSpace, nextSpaces)),
+        });
+        return newSpace.id;
+      },
+
+      switchSpace: (spaceId) => {
+        const currentDoc = get().document;
+        const synced = getSyncedProjectSpaces(currentDoc);
+        const target = synced.find((sp) => sp.id === spaceId);
+        if (!target) return;
+        const currentActiveId = currentDoc.activeSpaceId ?? synced[0].id;
+        if (currentActiveId === spaceId && currentDoc.spaces && currentDoc.spaces.length > 0) {
+          return;
+        }
+        set({
+          document: touchDocument(applySpaceToDocument(currentDoc, target, synced)),
+        });
+      },
+
+      renameSpace: (spaceId, name) => {
+        const trimmed = name.trim().slice(0, 60);
+        if (!trimmed) return;
+        set((state) => {
+          const synced = getSyncedProjectSpaces(state.document);
+          const nextSpaces = synced.map((sp) =>
+            sp.id === spaceId ? { ...sp, name: trimmed } : sp
+          );
+          return {
+            document: touchDocument({
+              ...state.document,
+              spaces: nextSpaces,
+              activeSpaceId: state.document.activeSpaceId ?? nextSpaces[0].id,
+            }),
+          };
+        });
+      },
+
+      removeSpace: (spaceId) => {
+        const currentDoc = get().document;
+        const synced = getSyncedProjectSpaces(currentDoc);
+        if (synced.length <= 1) return;
+        const nextSpaces = synced.filter((sp) => sp.id !== spaceId);
+        if (nextSpaces.length === synced.length) return;
+        const currentActiveId = currentDoc.activeSpaceId ?? synced[0].id;
+        const nextActive =
+          currentActiveId === spaceId
+            ? nextSpaces[0]
+            : nextSpaces.find((sp) => sp.id === currentActiveId) ?? nextSpaces[0];
+        set({
+          document: touchDocument(applySpaceToDocument(currentDoc, nextActive, nextSpaces)),
+        });
       },
     }),
     {

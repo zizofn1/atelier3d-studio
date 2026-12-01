@@ -7,6 +7,7 @@ import { RightInspectorPanel } from '@/components/layout/RightInspectorPanel';
 import { StatusBar } from '@/components/layout/StatusBar';
 import { ToolRail } from '@/components/layout/ToolRail';
 import { TopToolbar } from '@/components/layout/TopToolbar';
+import { ProjectSpacesBar } from '@/components/layout/ProjectSpacesBar';
 import { WorkspaceTabs } from '@/components/layout/WorkspaceTabs';
 import {
   clearStorageWarning,
@@ -16,7 +17,8 @@ import {
   subscribeStorageWarning,
   type StorageWarningKind,
 } from '@/persistence/indexedDb';
-import { serializeProjectToJson } from '@/persistence/jsonSerializer';
+import { buildProjectFilename, serializeProjectToJson } from '@/persistence/jsonSerializer';
+import { flushContinuousEdit } from '@/utils/historyBatch';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useFormFactor } from '@/utils/useFormFactor';
@@ -217,9 +219,11 @@ export function App() {
       if (mod) {
         if (key === 'z' && !e.shiftKey) {
           e.preventDefault();
+          flushContinuousEdit();
           useProjectStore.temporal.getState().undo();
         } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
           e.preventDefault();
+          flushContinuousEdit();
           useProjectStore.temporal.getState().redo();
         }
         return;
@@ -291,8 +295,7 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = window.document.createElement('a');
     a.href = url;
-    const safeName = doc.name.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 60) || 'projet';
-    a.download = `${safeName}.atelier3d.json`;
+    a.download = buildProjectFilename(doc.name);
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -328,6 +331,7 @@ export function App() {
       <CommandPalette />
 
       {!isFullscreen3D && <TopToolbar hideWorkspaceTabs={!isDesktop} />}
+      {!isFullscreen3D && <ProjectSpacesBar />}
       {!isFullscreen3D && !isDesktop && <WorkspaceTabs />}
       {storageWarning && !isFullscreen3D && (
         <div

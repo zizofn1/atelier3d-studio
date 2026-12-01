@@ -475,6 +475,158 @@ function PropGeometry3D({
       );
     }
 
+    case 'refrigerateur_encastrable': {
+      const plinthH = 0.04;
+      const lowerH = (h - plinthH) * 0.34;
+      const upperH = h - plinthH - lowerH - 0.012;
+      const doorT = 0.036;
+      const bodyD = Math.max(0.1, d - doorT);
+      const upperDoorGeo = getPropChamferBox(w - 0.006, upperH, doorT, 0.006);
+      const lowerDoorGeo = getPropChamferBox(w - 0.006, lowerH - 0.008, doorT, 0.006);
+      return (
+        <group>
+          {/* Built-in insulated cabinet body */}
+          <mesh position={[0, h / 2, -doorT / 2]} castShadow receiveShadow>
+            <boxGeometry args={[w, h, bodyD]} />
+            <meshStandardMaterial color={fp.color} metalness={fp.metalness} roughness={fp.roughness + 0.06} />
+          </mesh>
+          {/* Dark perimeter seal behind flush doors */}
+          <mesh position={[0, plinthH + (h - plinthH) / 2, d / 2 - doorT - 0.003]} material={PROP_MAT_DARK_GASKET}>
+            <boxGeometry args={[w - 0.014, h - plinthH - 0.012, 0.01]} />
+          </mesh>
+          {/* Flush upper fridge door */}
+          <mesh
+            geometry={upperDoorGeo}
+            position={[0, plinthH + lowerH + 0.01 + upperH / 2, d / 2 - doorT / 2]}
+            castShadow
+            receiveShadow
+          >
+            <meshStandardMaterial color={fp.color} metalness={fp.metalness} roughness={fp.roughness} />
+          </mesh>
+          {/* Flush lower freezer door */}
+          <mesh
+            geometry={lowerDoorGeo}
+            position={[0, plinthH + lowerH / 2, d / 2 - doorT / 2]}
+            castShadow
+            receiveShadow
+          >
+            <meshStandardMaterial color={fp.color} metalness={fp.metalness} roughness={fp.roughness} />
+          </mesh>
+          {/* Integrated horizontal chrome finger-pull trim between doors */}
+          <mesh position={[0, plinthH + lowerH + 0.005, d / 2 - 0.006]} material={PROP_MAT_CHROME}>
+            <boxGeometry args={[w - 0.024, 0.01, 0.014]} />
+          </mesh>
+          {/* Subtle top thermostat LED bar */}
+          <mesh position={[0, h - 0.032, d / 2 + 0.001]} material={PROP_MAT_DARK_GLASS}>
+            <boxGeometry args={[0.11, 0.022, 0.004]} />
+          </mesh>
+          <mesh position={[0, h - 0.032, d / 2 + 0.003]} material={PROP_MAT_LED_CYAN}>
+            <boxGeometry args={[0.065, 0.008, 0.002]} />
+          </mesh>
+          {/* Bottom ventilation plinth */}
+          <mesh position={[0, plinthH / 2, d / 2 - 0.022]} material={PROP_MAT_DARK_METAL}>
+            <boxGeometry args={[w - 0.024, plinthH, 0.032]} />
+          </mesh>
+        </group>
+      );
+    }
+
+    case 'congelateur_armoire': {
+      const plinthH = 0.045;
+      const doorT = 0.048;
+      const bodyD = Math.max(0.12, d - doorT);
+      const doorH = h - plinthH - 0.012;
+      const doorGeo = getPropChamferBox(w - 0.004, doorH, doorT, 0.008);
+      return (
+        <group>
+          {/* Main insulated freezer body */}
+          <mesh position={[0, h / 2, -doorT / 2]} castShadow receiveShadow>
+            <boxGeometry args={[w, h, bodyD]} />
+            <meshStandardMaterial color={fp.color} metalness={fp.metalness} roughness={fp.roughness + 0.05} />
+          </mesh>
+          {/* Dark perimeter seal behind door */}
+          <mesh position={[0, plinthH + doorH / 2, d / 2 - doorT - 0.004]} material={PROP_MAT_DARK_GASKET}>
+            <boxGeometry args={[w - 0.012, doorH - 0.008, 0.012]} />
+          </mesh>
+          {/* Single full-height chamfered freezer door */}
+          <mesh
+            geometry={doorGeo}
+            position={[0, plinthH + doorH / 2 + 0.006, d / 2 - doorT / 2]}
+            castShadow
+            receiveShadow
+          >
+            <meshStandardMaterial color={fp.color} metalness={fp.metalness} roughness={fp.roughness} />
+          </mesh>
+          {/* Top digital No-Frost display */}
+          <mesh position={[0, h - 0.12, d / 2 + 0.001]} material={PROP_MAT_DARK_GLASS}>
+            <boxGeometry args={[0.16, 0.045, 0.004]} />
+          </mesh>
+          <mesh position={[0, h - 0.12, d / 2 + 0.0035]} material={PROP_MAT_LED_CYAN}>
+            <boxGeometry args={[0.1, 0.018, 0.002]} />
+          </mesh>
+          {/* Long vertical tubular handle */}
+          <group position={[-w / 2 + 0.045, h * 0.52, d / 2 + 0.026]}>
+            <mesh castShadow>
+              <cylinderGeometry args={[0.009, 0.009, Math.min(0.75, doorH * 0.48), 12]} />
+              <meshStandardMaterial color={handleColor} metalness={0.92} roughness={0.18} />
+            </mesh>
+            {[-0.28, 0.28].map((sy, i) => (
+              <mesh key={i} position={[0, sy, -0.014]} rotation={[Math.PI / 2, 0, 0]} material={PROP_MAT_DARK_CHROME}>
+                <cylinderGeometry args={[0.0065, 0.0065, 0.026, 8]} />
+              </mesh>
+            ))}
+          </group>
+          {/* Bottom ventilation plinth */}
+          <mesh position={[0, plinthH / 2, d / 2 - 0.024]} material={PROP_MAT_DARK_METAL}>
+            <boxGeometry args={[w - 0.024, plinthH, 0.032]} />
+          </mesh>
+        </group>
+      );
+    }
+
+    case 'congelateur_coffre': {
+      const lidH = 0.068;
+      const plinthH = 0.035;
+      const bodyH = Math.max(0.25, h - lidH - plinthH);
+      const lidGeo = getPropChamferBox(w, lidH, d, 0.009);
+      return (
+        <group>
+          {/* Bottom recessed feet / plinth */}
+          <mesh position={[0, plinthH / 2, 0]} material={PROP_MAT_DARK_METAL}>
+            <boxGeometry args={[w - 0.04, plinthH, d - 0.04]} />
+          </mesh>
+          {/* Main insulated chest body */}
+          <mesh position={[0, plinthH + bodyH / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w - 0.008, bodyH, d - 0.008]} />
+            <meshStandardMaterial color={fp.color} metalness={fp.metalness} roughness={fp.roughness + 0.05} />
+          </mesh>
+          {/* Dark seal between body and lid */}
+          <mesh position={[0, plinthH + bodyH + 0.003, 0]} material={PROP_MAT_DARK_GASKET}>
+            <boxGeometry args={[w - 0.016, 0.008, d - 0.016]} />
+          </mesh>
+          {/* Top hinged lid */}
+          <mesh geometry={lidGeo} position={[0, h - lidH / 2, 0]} castShadow receiveShadow>
+            <meshStandardMaterial color={fp.color} metalness={fp.metalness} roughness={fp.roughness} />
+          </mesh>
+          {/* Front recessed lid handle */}
+          <mesh position={[0, h - lidH - 0.004, d / 2 - 0.002]} material={PROP_MAT_CHROME}>
+            <boxGeometry args={[Math.min(0.24, w * 0.24), 0.026, 0.016]} />
+          </mesh>
+          {/* Lower-right thermostat & LED panel */}
+          <mesh position={[w / 2 - 0.14, plinthH + 0.11, d / 2 - 0.001]} material={PROP_MAT_DARK_GLASS}>
+            <boxGeometry args={[0.14, 0.055, 0.006]} />
+          </mesh>
+          <mesh position={[w / 2 - 0.155, plinthH + 0.11, d / 2 + 0.0025]} material={PROP_MAT_LED_CYAN}>
+            <boxGeometry args={[0.045, 0.014, 0.002]} />
+          </mesh>
+          {/* Side ventilation louvers */}
+          <mesh position={[w / 2 - 0.002, plinthH + 0.14, 0]} material={PROP_MAT_DARK_GASKET}>
+            <boxGeometry args={[0.006, 0.18, d * 0.48]} />
+          </mesh>
+        </group>
+      );
+    }
+
     case 'plaque_cuisson': {
       const glassH = Math.max(0.012, Math.min(0.02, h));
       const burners: Array<[number, number, number]> = [
@@ -1574,6 +1726,42 @@ export function DecorPropMesh({
     }
   });
 
+  useEffect(() => {
+    lastPropCutRef.current = null;
+    if (!groupRef.current || getActiveVideoFrame()) return;
+    const isFreestandingOnly =
+      spec.placementKind === 'freestanding' || spec.placementKind === 'ceiling';
+    const cut =
+      autoCabinetCutaway && roomCenterM
+        ? shouldCutawayWallAttachedItem(
+            {
+              xMm: prop.xMm,
+              zMm: prop.zMm,
+              depthMm: prop.depthMm,
+              attachedWallId: prop.attachedWallId,
+              isFreestandingOnly,
+            },
+            wallMetrics,
+            [camera.position.x, camera.position.y, camera.position.z],
+            roomCenterM
+          )
+        : false;
+    lastPropCutRef.current = cut;
+    applyCutawayRaycast(groupRef.current, cut);
+    invalidate();
+  }, [
+    autoCabinetCutaway,
+    prop.xMm,
+    prop.zMm,
+    prop.depthMm,
+    prop.attachedWallId,
+    spec.placementKind,
+    wallMetrics,
+    roomCenterM,
+    camera,
+    invalidate,
+  ]);
+
   // C7.3: Clean up active window drag listeners & Zundo pause if prop unmounts mid-drag
   useEffect(() => {
     return () => {
@@ -1685,7 +1873,8 @@ export function DecorPropMesh({
           )
         : liveProp.yMm;
 
-      const freeOverride = useUIStore.getState().freePlacementMode || ev.altKey;
+      const uiState = useUIStore.getState();
+      const freeOverride = uiState.freePlacementMode || ev.altKey;
       const snapped = snapPropPosition(
         { ...liveProp, xMm: rawX, yMm: rawY, zMm: rawZ },
         currentDoc.walls,
@@ -1693,6 +1882,8 @@ export function DecorPropMesh({
         {
           freePlacement: freeOverride,
           ceilingHeightMm: currentDoc.ceilingHeightMm,
+          utilities: currentDoc.utilities,
+          applianceCabinetGapMm: uiState.applianceCabinetGapMm,
         }
       );
 

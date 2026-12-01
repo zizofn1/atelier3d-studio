@@ -12,6 +12,70 @@ export type CyclesAaMode = 'aa4' | 'aa16' | 'aa16_ultra';
 export type CyclesDeviceMode = 'AUTO' | 'CPU';
 export type CyclesEngineMode = 'cycles' | 'eevee';
 
+export interface CyclesRenderTuning {
+  /** Global light power multiplier (0.2 - 2.5, default 1.0) */
+  lightStrength: number;
+  /** Surface reflection / glossiness multiplier (0.0 - 2.0, default 1.0) */
+  reflectionStrength: number;
+  /** Light beam spread / diffusion angle in degrees (30 - 180, default 96) */
+  lightSpreadDeg: number;
+  /** Global illumination diffuse bounce count (1 - 12, default 4) */
+  giBounces: number;
+  /** Additional exposure offset in EV (-1.5 - +1.5, default 0.0) */
+  exposureBoost: number;
+  /** Bloom / glare intensity on bright lights (0.0 - 1.0, default 0.35) */
+  glareStrength: number;
+}
+
+export const DEFAULT_CYCLES_RENDER_TUNING: CyclesRenderTuning = {
+  lightStrength: 1.0,
+  reflectionStrength: 1.0,
+  lightSpreadDeg: 96,
+  giBounces: 4,
+  exposureBoost: 0.0,
+  glareStrength: 0.35,
+};
+
+const TUNING_STORAGE_KEY = 'atelier3d.cyclesRenderTuning';
+
+export function getCyclesRenderTuning(): CyclesRenderTuning {
+  try {
+    const raw = localStorage.getItem(TUNING_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_CYCLES_RENDER_TUNING };
+    const parsed = JSON.parse(raw) as Partial<CyclesRenderTuning>;
+    return {
+      lightStrength: Number.isFinite(parsed.lightStrength)
+        ? Math.max(0.2, Math.min(2.5, Number(parsed.lightStrength)))
+        : DEFAULT_CYCLES_RENDER_TUNING.lightStrength,
+      reflectionStrength: Number.isFinite(parsed.reflectionStrength)
+        ? Math.max(0.0, Math.min(2.0, Number(parsed.reflectionStrength)))
+        : DEFAULT_CYCLES_RENDER_TUNING.reflectionStrength,
+      lightSpreadDeg: Number.isFinite(parsed.lightSpreadDeg)
+        ? Math.max(30, Math.min(180, Math.round(Number(parsed.lightSpreadDeg))))
+        : DEFAULT_CYCLES_RENDER_TUNING.lightSpreadDeg,
+      giBounces: Number.isFinite(parsed.giBounces)
+        ? Math.max(1, Math.min(12, Math.round(Number(parsed.giBounces))))
+        : DEFAULT_CYCLES_RENDER_TUNING.giBounces,
+      exposureBoost: Number.isFinite(parsed.exposureBoost)
+        ? Math.max(-1.5, Math.min(1.5, Number(parsed.exposureBoost)))
+        : DEFAULT_CYCLES_RENDER_TUNING.exposureBoost,
+      glareStrength: Number.isFinite(parsed.glareStrength)
+        ? Math.max(0.0, Math.min(1.0, Number(parsed.glareStrength)))
+        : DEFAULT_CYCLES_RENDER_TUNING.glareStrength,
+    };
+  } catch {
+    return { ...DEFAULT_CYCLES_RENDER_TUNING };
+  }
+}
+
+export function setCyclesRenderTuning(tuning: CyclesRenderTuning): void {
+  try {
+    localStorage.setItem(TUNING_STORAGE_KEY, JSON.stringify(tuning));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export interface CyclesCameraPose {
   positionMm: [number, number, number];
   targetMm: [number, number, number];
@@ -26,6 +90,7 @@ export interface CyclesRenderConfigPayload {
   device: CyclesDeviceMode;
   exposure: number;
   ceilingHeightMm: number;
+  renderTuning?: CyclesRenderTuning;
   camera: CyclesCameraPose;
   lighting: {
     preset: LightingPreset;
@@ -205,6 +270,7 @@ export function buildCyclesSceneConfig(
     engine?: CyclesEngineMode;
     aaMode?: CyclesAaMode;
     device?: CyclesDeviceMode;
+    renderTuning?: CyclesRenderTuning;
   } = {}
 ): CyclesRenderConfigPayload {
   const ceiling = resolveCeilingLighting(doc.walls, doc.ceilingLighting);
@@ -212,12 +278,15 @@ export function buildCyclesSceneConfig(
   const ledStrips: CyclesRenderConfigPayload['lighting']['ledStrips'] = [];
   for (const mod of doc.modules) {
     const { axisZ } = getModuleAxes2D(mod.rotationYRad);
-    const wantsUnder =
-      Boolean(mod.ledUnder) ||
+    const isDefaultLedUnder =
       mod.type === 'caisson_haut' ||
       mod.type === 'meuble_haut_vitre' ||
+      mod.type === 'caisson_haut_angle' ||
+      mod.type === 'caisson_haut_angle_l' ||
       mod.type === 'caisson_haut_angle_aveugle' ||
-      mod.type === 'caisson_haut_relevant';
+      mod.type === 'caisson_haut_relevant' ||
+      mod.type === 'armoire_miroir_led';
+    const wantsUnder = mod.ledUnder !== undefined ? mod.ledUnder : isDefaultLedUnder;
     const ledColorHex = mod.ledColorHex ?? '#ffcf87';
     const ledIntensity = mod.ledIntensity ?? 1.0;
     if (wantsUnder && mod.yMm > 200) {
@@ -269,6 +338,7 @@ export function buildCyclesSceneConfig(
     device: options.device ?? 'AUTO',
     exposure: ui.exposure,
     ceilingHeightMm: doc.ceilingHeightMm,
+    renderTuning: options.renderTuning ?? { ...DEFAULT_CYCLES_RENDER_TUNING },
     camera,
     lighting: {
       preset: ui.lightingPreset,
@@ -358,6 +428,9 @@ export async function renderWithCyclesServer(
     engine?: CyclesEngineMode;
     aaMode: CyclesAaMode;
     device?: CyclesDeviceMode;
+    renderTuning?: CyclesRenderTuning;
+    cameraPoseOverride?: CyclesCameraPose;
+    filenameSuffix?: string;
     signal?: AbortSignal;
   },
   onProgress?: (update: CyclesProgressUpdate) => void
@@ -369,11 +442,13 @@ export async function renderWithCyclesServer(
   const sceneHash = computeSceneGeometryHash(doc);
 
   const entry = getSceneRegistry();
-  const cameraPose: CyclesCameraPose = entry?.getCurrentCameraPose?.() ?? {
-    positionMm: [4200, 1800, 4800],
-    targetMm: [1800, 900, 1500],
-    fovDeg: ui.exteriorFov,
-  };
+  const cameraPose: CyclesCameraPose =
+    options.cameraPoseOverride ??
+    entry?.getCurrentCameraPose?.() ?? {
+      positionMm: [4200, 1800, 4800],
+      targetMm: [1800, 900, 1500],
+      fovDeg: ui.exteriorFov,
+    };
 
   const payload = buildCyclesSceneConfig(
     doc,
@@ -391,6 +466,7 @@ export async function renderWithCyclesServer(
       engine,
       aaMode: options.aaMode,
       device: options.device ?? 'AUTO',
+      renderTuning: options.renderTuning,
     }
   );
 
@@ -548,7 +624,8 @@ export async function renderWithCyclesServer(
   }
   const blob = await imgRes.blob();
   const tag = engine === 'eevee' ? 'eevee-express' : `cycles-${options.aaMode}`;
-  const filename = `rendu-${tag}-${slug(doc.name)}.png`;
+  const suffix = options.filenameSuffix ? `-${slug(options.filenameSuffix)}` : '';
+  const filename = `rendu-${tag}-${slug(doc.name)}${suffix}.png`;
   if (clientRenderResultCache.size >= MAX_CLIENT_RESULT_CACHE) {
     const oldestKey = clientRenderResultCache.keys().next().value;
     if (oldestKey !== undefined) clientRenderResultCache.delete(oldestKey);

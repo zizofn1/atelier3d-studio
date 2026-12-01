@@ -31,7 +31,7 @@ import {
 import type { CurrencyCode } from '@/types';
 import { FR } from '@/i18n/fr';
 import { saveProject } from '@/persistence/indexedDb';
-import { serializeProjectToJson } from '@/persistence/jsonSerializer';
+import { buildProjectFilename, serializeProjectToJson } from '@/persistence/jsonSerializer';
 import { useProjectStore, useProjectTemporal } from '@/store/useProjectStore';
 import {
   useUIStore,
@@ -43,6 +43,7 @@ import type { ThemePreference } from '@/styles/themeTokens';
 import { convertCurrency } from '@/utils/currency';
 import { APP_VERSION_BADGE } from '@/utils/appVersion';
 import { downloadTextFile } from '@/utils/download';
+import { flushContinuousEdit } from '@/utils/historyBatch';
 
 const WORKSPACE_TABS: Array<{ id: WorkspaceTab; label: string; testId: string; icon: typeof PenTool }> = [
   { id: 'conception', label: FR.tabs.conception, testId: 'tab-conception', icon: PenTool },
@@ -178,12 +179,7 @@ export function TopToolbar({ hideWorkspaceTabs = false }: { hideWorkspaceTabs?: 
 
   const handleExportJson = () => {
     const json = serializeProjectToJson(document);
-    const safeSlug =
-      document.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/gi, '-')
-        .replace(/(^-|-$)/g, '') || 'projet';
-    downloadTextFile(json, `${safeSlug}.atelier3d.json`, 'application/json;charset=utf-8');
+    downloadTextFile(json, buildProjectFilename(document.name), 'application/json;charset=utf-8');
     setIsExportOpen(false);
   };
 
@@ -231,7 +227,10 @@ export function TopToolbar({ hideWorkspaceTabs = false }: { hideWorkspaceTabs?: 
             type="button"
             data-testid="btn-undo"
             disabled={pastCount === 0}
-            onClick={() => undo()}
+            onClick={() => {
+              flushContinuousEdit();
+              undo();
+            }}
             title={`${FR.toolbar.undo} (Ctrl+Z)`}
             aria-label={FR.toolbar.undo}
             className="inline-flex h-8 items-center gap-1 rounded-l-lg px-2 text-xs text-atelier-fg hover:bg-atelier-surface disabled:pointer-events-none disabled:opacity-40"
@@ -243,7 +242,10 @@ export function TopToolbar({ hideWorkspaceTabs = false }: { hideWorkspaceTabs?: 
             type="button"
             data-testid="btn-redo"
             disabled={futureCount === 0}
-            onClick={() => redo()}
+            onClick={() => {
+              flushContinuousEdit();
+              redo();
+            }}
             title={`${FR.toolbar.redo} (Ctrl+Y)`}
             aria-label={FR.toolbar.redo}
             className="inline-flex h-8 items-center gap-1 rounded-r-lg px-2 text-xs text-atelier-fg hover:bg-atelier-surface disabled:pointer-events-none disabled:opacity-40"

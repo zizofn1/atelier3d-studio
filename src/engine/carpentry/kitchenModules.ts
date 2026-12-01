@@ -543,17 +543,20 @@ export function generateKitchenModule(
     case 'caisson_angle':
     case 'caisson_angle_l':
     case 'caisson_angle_aveugle':
-    case 'caisson_haut_angle_aveugle': {
+    case 'caisson_haut_angle_aveugle':
+    case 'caisson_haut_angle_l': {
       const isUpperBlind = module.type === 'caisson_haut_angle_aveugle';
+      const isUpperAngleL = module.type === 'caisson_haut_angle_l';
+      const isUpperAngle = isUpperBlind || isUpperAngleL;
       const H_plinth =
-        isUpperBlind || module.hasPlinth === false
+        isUpperAngle || module.hasPlinth === false
           ? 0
           : Math.min(params.plinthHeightMm, Math.max(0, H - 150));
       const H_carcass = Math.max(80, H - H_plinth);
       const kind =
         module.type === 'caisson_angle_aveugle' || isUpperBlind
           ? 'aveugle'
-          : module.type === 'caisson_angle_l'
+          : module.type === 'caisson_angle_l' || isUpperAngleL
             ? 'en_l'
             : (module.cornerKind ?? 'en_l');
 
@@ -647,7 +650,12 @@ export function generateKitchenModule(
         }
       } else {
         // 'en_l' L-shaped corner unit: North (-Z) & East (+X) backs, recess on (-X, +Z)
-        const W_wing = computeLCornerWingMm(W, D);
+        const W_wing = computeLCornerWingMm(
+          W,
+          D,
+          isUpperAngleL ? 350 : undefined,
+          module.cornerDepthMm
+        );
         const T_back = params.backThickness;
         const gap = params.facadeGapMm;
         const sideGrain = normalizeGrain(params.carcassMaterialId, 'V');
@@ -761,34 +769,67 @@ export function generateKitchenModule(
           })
         );
 
-        // Top stretchers
-        const stD = Math.min(90, Math.max(30, armAD / 3));
-        panels.push(
-          makePanel(counter, {
-            nameFr: 'Traverse angle Nord',
-            role: 'traverse',
-            materialId: params.carcassMaterialId,
-            widthMm: armAW,
-            heightMm: stD,
-            thicknessMm: T,
-            positionMm: [-W / 2 + T + armAW / 2, H_plinth + H_carcass - T / 2, recessZ - facadeShift - stD / 2],
-            rotationRad: [Math.PI / 2, 0, 0],
-            grain: horizGrain,
-            edges: edgePreset('traverse'),
-          }),
-          makePanel(counter, {
-            nameFr: 'Traverse angle Est',
-            role: 'traverse',
-            materialId: params.carcassMaterialId,
-            widthMm: Math.min(90, Math.max(30, armBW / 3)),
-            heightMm: armBD,
-            thicknessMm: T,
-            positionMm: [recessX + facadeShift + Math.min(90, Math.max(30, armBW / 3)) / 2, H_plinth + H_carcass - T / 2, recessZ - facadeShift + armBD / 2],
-            rotationRad: [Math.PI / 2, 0, 0],
-            grain: horizGrain,
-            edges: edgePreset('traverse'),
-          })
-        );
+        // Top: full closed L-shaped roof for upper corner cabinet (`caisson_haut_angle_l`), stretchers for base corner
+        if (isUpperAngleL) {
+          const topArmAW = Math.max(40, W / 2 - (-W / 2 + T));
+          const topArmAD = Math.max(40, recessZ - facadeShift - (-D / 2));
+          const topArmBW = Math.max(40, W / 2 - (recessX + facadeShift));
+          const topArmBD = Math.max(40, D / 2 - T - (recessZ - facadeShift));
+          panels.push(
+            makePanel(counter, {
+              nameFr: 'Dessus angle (branche Nord)',
+              role: 'dessus',
+              materialId: params.carcassMaterialId,
+              widthMm: topArmAW,
+              heightMm: topArmAD,
+              thicknessMm: T,
+              positionMm: [-W / 2 + T + topArmAW / 2, H_plinth + H_carcass - T / 2, -D / 2 + topArmAD / 2],
+              rotationRad: [Math.PI / 2, 0, 0],
+              grain: horizGrain,
+              edges: edgePreset('dessus'),
+            }),
+            makePanel(counter, {
+              nameFr: 'Dessus angle (branche Est)',
+              role: 'dessus',
+              materialId: params.carcassMaterialId,
+              widthMm: topArmBW,
+              heightMm: topArmBD,
+              thicknessMm: T,
+              positionMm: [recessX + facadeShift + topArmBW / 2, H_plinth + H_carcass - T / 2, recessZ - facadeShift + topArmBD / 2],
+              rotationRad: [Math.PI / 2, 0, 0],
+              grain: horizGrain,
+              edges: edgePreset('dessus'),
+            })
+          );
+        } else {
+          const stD = Math.min(90, Math.max(30, armAD / 3));
+          panels.push(
+            makePanel(counter, {
+              nameFr: 'Traverse angle Nord',
+              role: 'traverse',
+              materialId: params.carcassMaterialId,
+              widthMm: armAW,
+              heightMm: stD,
+              thicknessMm: T,
+              positionMm: [-W / 2 + T + armAW / 2, H_plinth + H_carcass - T / 2, recessZ - facadeShift - stD / 2],
+              rotationRad: [Math.PI / 2, 0, 0],
+              grain: horizGrain,
+              edges: edgePreset('traverse'),
+            }),
+            makePanel(counter, {
+              nameFr: 'Traverse angle Est',
+              role: 'traverse',
+              materialId: params.carcassMaterialId,
+              widthMm: Math.min(90, Math.max(30, armBW / 3)),
+              heightMm: armBD,
+              thicknessMm: T,
+              positionMm: [recessX + facadeShift + Math.min(90, Math.max(30, armBW / 3)) / 2, H_plinth + H_carcass - T / 2, recessZ - facadeShift + armBD / 2],
+              rotationRad: [Math.PI / 2, 0, 0],
+              grain: horizGrain,
+              edges: edgePreset('traverse'),
+            })
+          );
+        }
 
         // Shelves
         if (module.shelfCount > 0) {
@@ -910,6 +951,8 @@ export function generateKitchenModule(
             })
           );
           hw.add('pied_reglable', 5);
+        } else if (isUpperAngleL) {
+          hw.add('suspension_murale', 3);
         }
       }
       break;
@@ -931,7 +974,13 @@ export function generateKitchenModule(
       const gap = params.facadeGapMm;
 
       // Unified backs on (-Z Nord) and (+X Est) to match caisson_angle_l; chamfered 45° front on (-X, +Z)
-      const returnSideMm = Math.min(Math.round(Math.min(W, D) * 0.45), isUpper ? 320 : 350);
+      const defaultReturnSideMm = Math.min(Math.round(Math.min(W, D) * 0.45), isUpper ? 320 : 350);
+      const returnSideMm =
+        typeof module.cornerDepthMm === 'number' &&
+        Number.isFinite(module.cornerDepthMm) &&
+        module.cornerDepthMm > 0
+          ? Math.max(120, Math.min(Math.max(120, Math.min(W, D) - 120), Math.round(module.cornerDepthMm)))
+          : defaultReturnSideMm;
       const backZ = -D / 2 + T_back / 2;
       const eastBackX = W / 2 - T_back / 2;
 

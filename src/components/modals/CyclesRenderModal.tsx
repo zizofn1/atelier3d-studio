@@ -1,28 +1,37 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Camera,
   CheckCircle2,
   Download,
   Loader2,
+  Plus,
   RefreshCw,
   Server,
   Share2,
   Sparkles,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
+import { getSceneRegistry } from '@/components/viewport3d/sceneRegistry';
+import { useUIStore } from '@/store/useUIStore';
 import {
+  DEFAULT_CYCLES_RENDER_TUNING,
   checkCyclesServerHealth,
   getCyclesApiKey,
+  getCyclesRenderTuning,
   getCyclesServerUrl,
   renderWithCyclesServer,
   saveOrShareCyclesBlob,
   setCyclesApiKey,
+  setCyclesRenderTuning,
   setCyclesServerUrl,
   type CyclesAaMode,
   type CyclesDeviceMode,
   type CyclesEngineMode,
   type CyclesHealthResult,
   type CyclesProgressUpdate,
+  type CyclesRenderTuning,
 } from '@/exports/cyclesRenderClient';
 
 interface CyclesRenderModalProps {
@@ -58,15 +67,25 @@ export function CyclesRenderModal({ open, onClose }: CyclesRenderModalProps) {
   const [engineMode, setEngineMode] = useState<CyclesEngineMode>('cycles');
   const [aaMode, setAaMode] = useState<CyclesAaMode>('aa16');
   const [deviceMode, setDeviceMode] = useState<CyclesDeviceMode>('AUTO');
+  const [renderTuning, setRenderTuning] = useState<CyclesRenderTuning>(getCyclesRenderTuning);
   const [health, setHealth] = useState<CyclesHealthResult | null>(null);
   const [checkingHealth, setCheckingHealth] = useState(false);
 
   const [isRendering, setIsRendering] = useState(false);
   const [progress, setProgress] = useState<CyclesProgressUpdate | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [result, setResult] = useState<{ blob: Blob; url: string; filename: string } | null>(null);
+  const [results, setResults] = useState<
+    Array<{ label: string; blob: Blob; url: string; filename: string }>
+  >([]);
+
+  const cyclesCameraViews = useUIStore((s) => s.cyclesCameraViews);
+  const addCyclesCameraView = useUIStore((s) => s.addCyclesCameraView);
+  const removeCyclesCameraView = useUIStore((s) => s.removeCyclesCameraView);
+  const clearCyclesCameraViews = useUIStore((s) => s.clearCyclesCameraViews);
 
   const abortRef = useRef<AbortController | null>(null);
+  const resultsRef = useRef(results);
+  resultsRef.current = results;
 
   const runHealthCheck = async (targetUrl: string) => {
     setCheckingHealth(true);
@@ -85,17 +104,28 @@ export function CyclesRenderModal({ open, onClose }: CyclesRenderModalProps) {
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
-      if (result?.url) URL.revokeObjectURL(result.url);
+      for (const r of resultsRef.current) URL.revokeObjectURL(r.url);
     };
-  }, [result]);
+  }, []);
 
   if (!open) return null;
 
   const chosenRes = RES_PRESETS.find((r) => r.id === resId) ?? RES_PRESETS[0];
 
+  const handleAddCurrentView = () => {
+    const pose = getSceneRegistry()?.getCurrentCameraPose?.();
+    if (!pose) {
+      setErrorMsg('Impossible de capturer l’angle caméra actuel (ouvrez d’abord la vue 3D).');
+      return;
+    }
+    setErrorMsg(null);
+    addCyclesCameraView(pose);
+  };
+
   const handleStartRender = async () => {
     setCyclesServerUrl(serverUrl);
     setCyclesApiKey(apiKey);
+    setCyclesRenderTuning(renderTuning);
     setErrorMsg(null);
     setIsRendering(true);
     setProgress({
@@ -104,30 +134,51 @@ export function CyclesRenderModal({ open, onClose }: CyclesRenderModalProps) {
       phaseFr: 'Préparation de la scène 3D…',
     });
 
-    if (result?.url) {
-      URL.revokeObjectURL(result.url);
-      setResult(null);
-    }
+    for (const r of results) URL.revokeObjectURL(r.url);
+    setResults([]);
 
     const ac = new AbortController();
     abortRef.current = ac;
 
     try {
-      const out = await renderWithCyclesServer(
-        {
-          serverUrl,
-          apiKey,
-          width: chosenRes.width,
-          height: chosenRes.height,
-          engine: engineMode,
-          aaMode,
-          device: deviceMode,
-          signal: ac.signal,
-        },
-        (upd) => setProgress(upd)
-      );
-      const url = URL.createObjectURL(out.blob);
-      setResult({ blob: out.blob, url, filename: out.filename });
+      const viewsToRender =
+        cyclesCameraViews.length > 0
+          ? cyclesCameraViews.map((v) => ({ label: v.label, pose: v.pose }))
+          : [{ label: 'Vue actuelle', pose: undefined }];
+      const total = viewsToRender.length;
+      const renderedList: Array<{ label: string; blob: Blob; url: string; filename: string }> = [];
+
+      for (let i = 0; i < total; i++) {
+        const view = viewsToRender[i];
+        const prefix = total > 1 ? `[${i + 1}/${total} · ${view.label}] ` : '';
+        const out = await renderWithCyclesServer(
+          {
+            serverUrl,
+            apiKey,
+            width: chosenRes.width,
+            height: chosenRes.height,
+            engine: engineMode,
+            aaMode,
+            device: deviceMode,
+            renderTuning,
+            cameraPoseOverride: view.pose,
+            filenameSuffix: total > 1 ? view.label : undefined,
+            signal: ac.signal,
+          },
+          (upd) =>
+            setProgress({
+              ...upd,
+              phaseFr: `${prefix}${upd.phaseFr}`,
+              progressPct:
+                total > 1
+                  ? Math.round(((i + upd.progressPct / 100) / total) * 100)
+                  : upd.progressPct,
+            })
+        );
+        const url = URL.createObjectURL(out.blob);
+        renderedList.push({ label: view.label, blob: out.blob, url, filename: out.filename });
+        setResults([...renderedList]);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur inconnue pendant le rendu Cycles.');
     } finally {
@@ -334,6 +385,233 @@ export function CyclesRenderModal({ open, onClose }: CyclesRenderModalProps) {
             </div>
           </div>
 
+          {/* Blender Lighting, Reflections & Diffusion Tuning */}
+          <div
+            data-testid="cycles-tuning-panel"
+            className="space-y-2.5 rounded-xl border border-atelier-border bg-atelier-surface-2 p-3"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-atelier-fg">
+                Lumière, Réflexions & Diffusion (Blender)
+              </span>
+              <button
+                type="button"
+                data-testid="cycles-tuning-reset"
+                onClick={() => {
+                  const def = { ...DEFAULT_CYCLES_RENDER_TUNING };
+                  setRenderTuning(def);
+                  setCyclesRenderTuning(def);
+                }}
+                className="rounded border border-atelier-border bg-atelier-panel px-2 py-0.5 text-xs text-atelier-muted hover:text-atelier-fg"
+              >
+                Réinitialiser
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-atelier-muted">Intensité lumière</span>
+                  <span className="font-mono text-atelier-fg tabular-nums">
+                    {Math.round(renderTuning.lightStrength * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="cycles-slider-light-strength"
+                  min={0.2}
+                  max={2.5}
+                  step={0.05}
+                  value={renderTuning.lightStrength}
+                  onChange={(e) => {
+                    const next = { ...renderTuning, lightStrength: Number(e.target.value) };
+                    setRenderTuning(next);
+                    setCyclesRenderTuning(next);
+                  }}
+                  className="w-full accent-atelier-accent"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-atelier-muted">Réflexions / Brillance</span>
+                  <span className="font-mono text-atelier-fg tabular-nums">
+                    {Math.round(renderTuning.reflectionStrength * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="cycles-slider-reflection"
+                  min={0}
+                  max={2}
+                  step={0.05}
+                  value={renderTuning.reflectionStrength}
+                  onChange={(e) => {
+                    const next = { ...renderTuning, reflectionStrength: Number(e.target.value) };
+                    setRenderTuning(next);
+                    setCyclesRenderTuning(next);
+                  }}
+                  className="w-full accent-atelier-accent"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-atelier-muted">Diffusion lumière (angle)</span>
+                  <span className="font-mono text-atelier-fg tabular-nums">
+                    {renderTuning.lightSpreadDeg}°
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="cycles-slider-spread"
+                  min={30}
+                  max={180}
+                  step={2}
+                  value={renderTuning.lightSpreadDeg}
+                  onChange={(e) => {
+                    const next = { ...renderTuning, lightSpreadDeg: Number(e.target.value) };
+                    setRenderTuning(next);
+                    setCyclesRenderTuning(next);
+                  }}
+                  className="w-full accent-atelier-accent"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-atelier-muted">Rebonds GI (diffusion indirecte)</span>
+                  <span className="font-mono text-atelier-fg tabular-nums">
+                    {renderTuning.giBounces}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="cycles-slider-gi-bounces"
+                  min={1}
+                  max={12}
+                  step={1}
+                  value={renderTuning.giBounces}
+                  onChange={(e) => {
+                    const next = { ...renderTuning, giBounces: Number(e.target.value) };
+                    setRenderTuning(next);
+                    setCyclesRenderTuning(next);
+                  }}
+                  className="w-full accent-atelier-accent"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-atelier-muted">Exposition (EV)</span>
+                  <span className="font-mono text-atelier-fg tabular-nums">
+                    {renderTuning.exposureBoost >= 0 ? '+' : ''}
+                    {renderTuning.exposureBoost.toFixed(1)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="cycles-slider-exposure"
+                  min={-1.5}
+                  max={1.5}
+                  step={0.1}
+                  value={renderTuning.exposureBoost}
+                  onChange={(e) => {
+                    const next = { ...renderTuning, exposureBoost: Number(e.target.value) };
+                    setRenderTuning(next);
+                    setCyclesRenderTuning(next);
+                  }}
+                  className="w-full accent-atelier-accent"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-atelier-muted">Halo lumineux (Glare)</span>
+                  <span className="font-mono text-atelier-fg tabular-nums">
+                    {Math.round(renderTuning.glareStrength * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  data-testid="cycles-slider-glare"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={renderTuning.glareStrength}
+                  onChange={(e) => {
+                    const next = { ...renderTuning, glareStrength: Number(e.target.value) };
+                    setRenderTuning(next);
+                    setCyclesRenderTuning(next);
+                  }}
+                  className="w-full accent-atelier-accent"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Multi-View Batch Queue (Ajouter image / angle) */}
+          <div
+            data-testid="cycles-multiview-panel"
+            className="space-y-2 rounded-xl border border-atelier-border bg-atelier-surface-2 p-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-atelier-fg">
+                <Camera className="h-3.5 w-3.5 text-atelier-accent-text" />
+                <span>File multi-vues ({cyclesCameraViews.length})</span>
+              </span>
+              <div className="flex items-center gap-1.5">
+                {cyclesCameraViews.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="cycles-clear-views"
+                    disabled={isRendering}
+                    onClick={clearCyclesCameraViews}
+                    className="rounded border border-atelier-border bg-atelier-panel px-2 py-1 text-xs text-atelier-muted hover:text-atelier-danger disabled:opacity-50"
+                  >
+                    Vider
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="cycles-add-camera-view"
+                  disabled={isRendering}
+                  onClick={handleAddCurrentView}
+                  className="inline-flex items-center gap-1 rounded-md border border-atelier-accent/60 bg-atelier-accent/15 px-2.5 py-1 text-xs font-semibold text-atelier-accent-text hover:bg-atelier-accent/25 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Ajouter image (angle actuel)</span>
+                </button>
+              </div>
+            </div>
+            {cyclesCameraViews.length === 0 ? (
+              <p className="text-xs text-atelier-muted">
+                Capturez plusieurs angles de caméra puis lancez tout en un seul lot (cache 0 Mo
+                après la 1re image).
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {cyclesCameraViews.map((v) => (
+                  <div
+                    key={v.id}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-atelier-border bg-atelier-panel px-2.5 py-1 text-xs"
+                  >
+                    <span className="font-medium text-atelier-fg">{v.label}</span>
+                    <button
+                      type="button"
+                      disabled={isRendering}
+                      onClick={() => removeCyclesCameraView(v.id)}
+                      className="text-atelier-muted hover:text-atelier-danger disabled:opacity-50"
+                      aria-label={`Supprimer ${v.label}`}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Live Render Progress */}
           {isRendering && progress && (
             <div className="space-y-2 rounded-xl border border-atelier-accent/50 bg-atelier-accent/10 p-3">
@@ -366,31 +644,60 @@ export function CyclesRenderModal({ open, onClose }: CyclesRenderModalProps) {
             </div>
           )}
 
-          {/* Result Preview */}
-          {result && (
-            <div className="space-y-2 rounded-xl border border-emerald-500/40 bg-atelier-surface-2 p-2.5">
-              <img
-                src={result.url}
-                alt="Rendu photoréaliste Blender Cycles"
-                className="max-h-72 w-full rounded-lg object-contain bg-black"
-              />
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => void saveOrShareCyclesBlob(result.blob, result.filename, false)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-atelier-accent px-3 text-xs font-semibold text-atelier-accent-fg hover:bg-atelier-accent-hover"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  <span>Télécharger PNG</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void saveOrShareCyclesBlob(result.blob, result.filename, true)}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-atelier-border bg-atelier-panel px-3 text-xs font-medium text-atelier-info hover:border-atelier-accent"
-                >
-                  <Share2 className="h-3.5 w-3.5" />
-                  <span>Partager</span>
-                </button>
+          {/* Result Preview Gallery */}
+          {results.length > 0 && (
+            <div className="space-y-2.5 rounded-xl border border-emerald-500/40 bg-atelier-surface-2 p-2.5">
+              {results.length > 1 && (
+                <div className="flex items-center justify-between border-b border-atelier-border pb-2">
+                  <span className="font-semibold text-atelier-success">
+                    {results.length} images rendues
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="cycles-download-all"
+                    onClick={() => {
+                      for (const r of results) {
+                        void saveOrShareCyclesBlob(r.blob, r.filename, false);
+                      }
+                    }}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-atelier-accent px-3 text-xs font-semibold text-atelier-accent-fg hover:bg-atelier-accent-hover"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Tout télécharger ({results.length} PNG)</span>
+                  </button>
+                </div>
+              )}
+              <div className={results.length > 1 ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'space-y-2'}>
+                {results.map((r, idx) => (
+                  <div key={`${r.filename}-${idx}`} className="space-y-1.5">
+                    {results.length > 1 && (
+                      <div className="text-xs font-semibold text-atelier-fg">{r.label}</div>
+                    )}
+                    <img
+                      src={r.url}
+                      alt={`Rendu photoréaliste Blender Cycles — ${r.label}`}
+                      className="max-h-72 w-full rounded-lg bg-black object-contain"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void saveOrShareCyclesBlob(r.blob, r.filename, false)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-atelier-accent px-3 text-xs font-semibold text-atelier-accent-fg hover:bg-atelier-accent-hover"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Télécharger PNG</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void saveOrShareCyclesBlob(r.blob, r.filename, true)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-atelier-border bg-atelier-panel px-3 text-xs font-medium text-atelier-info hover:border-atelier-accent"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span>Partager</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           )}
@@ -422,9 +729,11 @@ export function CyclesRenderModal({ open, onClose }: CyclesRenderModalProps) {
               <span>
                 {isRendering
                   ? 'Rendu en cours…'
-                  : engineMode === 'eevee'
-                    ? 'Lancer Aperçu Express (EEVEE)'
-                    : 'Lancer Rendu Studio (Cycles)'}
+                  : cyclesCameraViews.length > 0
+                    ? `Rendre les ${cyclesCameraViews.length} vues (${engineMode === 'eevee' ? 'EEVEE' : 'Cycles'})`
+                    : engineMode === 'eevee'
+                      ? 'Lancer Aperçu Express (EEVEE)'
+                      : 'Lancer Rendu Studio (Cycles)'}
               </span>
             </button>
           </div>

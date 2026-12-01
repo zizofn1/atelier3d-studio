@@ -16,7 +16,11 @@ import {
   renameProject,
   saveProject,
 } from '@/persistence/indexedDb';
-import { parseAndValidateProjectJson, serializeProjectToJson } from '@/persistence/jsonSerializer';
+import {
+  buildProjectFilename,
+  parseAndValidateProjectJson,
+  serializeProjectToJson,
+} from '@/persistence/jsonSerializer';
 import { cloneAndRepairProjectDocument } from '@/persistence/projectRepair';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -179,12 +183,7 @@ export function ProjectLibraryModal() {
 
   const handleExportJson = () => {
     const json = serializeProjectToJson(currentDoc);
-    const safeSlug =
-      currentDoc.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/gi, '-')
-        .replace(/(^-|-$)/g, '') || 'projet';
-    downloadTextFile(json, `${safeSlug}.atelier3d.json`, 'application/json;charset=utf-8');
+    downloadTextFile(json, buildProjectFilename(currentDoc.name), 'application/json;charset=utf-8');
   };
 
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -271,7 +270,7 @@ export function ProjectLibraryModal() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".json,application/json"
+            accept=".a3d,.atelier3d,.atelier3d.json,.json,application/json"
             onChange={(e) => void handleImportFile(e)}
             className="hidden"
           />

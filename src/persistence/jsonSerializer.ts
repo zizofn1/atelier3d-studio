@@ -1,8 +1,21 @@
 import type { HardwareKind, ModuleType, ProjectDocument, ScenePropType } from '@/types';
 import { isValidMaterialId } from '@/data/materialsCatalog';
 import { FR } from '@/i18n/fr';
+import { getSyncedProjectSpaces } from '@/utils/projectSpaces';
 
 export const MAX_DOOR_COUNT = 6;
+export const PROJECT_FILE_EXTENSION = '.a3d';
+
+export function buildProjectFilename(projectName: string): string {
+  const slug =
+    projectName
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/gi, '-')
+      .replace(/(^-|-$)/g, '') || 'projet';
+  return `${slug}${PROJECT_FILE_EXTENSION}`;
+}
 
 export interface ProjectJsonEnvelope {
   schemaVersion: 1;
@@ -18,6 +31,9 @@ export type JsonImportResult =
 const VALID_PROP_TYPES = new Set<ScenePropType>([
   'refrigerateur',
   'refrigerateur_americain',
+  'refrigerateur_encastrable',
+  'congelateur_armoire',
+  'congelateur_coffre',
   'plaque_cuisson',
   'hotte_aspirante',
   'evier_mitigeur',
@@ -61,6 +77,7 @@ const VALID_MODULE_TYPES = new Set<ModuleType>([
   'caisson_angle_aveugle',
   'caisson_angle_pan_coupe',
   'caisson_haut_angle',
+  'caisson_haut_angle_l',
   'caisson_bas_tiroir_porte',
   'caisson_bas_2tiroirs_porte',
   'colonne_mixte_tiroirs_portes',
@@ -148,11 +165,15 @@ function isPoint2D(value: unknown): value is [number, number] {
 }
 
 export function serializeProjectToJson(doc: ProjectDocument): string {
+  const docToSave =
+    doc.spaces && doc.spaces.length > 0
+      ? { ...doc, spaces: getSyncedProjectSpaces(doc) }
+      : doc;
   const envelope: ProjectJsonEnvelope = {
     schemaVersion: 1,
     app: 'Atelier3D Studio',
     exportedAt: new Date().toISOString(),
-    document: doc,
+    document: docToSave,
   };
   return JSON.stringify(envelope, null, 2);
 }
@@ -654,6 +675,24 @@ export function parseAndValidateProjectJson(rawJson: string): JsonImportResult {
         ) {
           return { ok: false, errorFr: FR.validation.missingFields };
         }
+      }
+    }
+  }
+
+  // Validate optional multi-conception spaces (100% backward-compatible when omitted)
+  if (doc.spaces !== undefined) {
+    if (!Array.isArray(doc.spaces)) {
+      return { ok: false, errorFr: FR.validation.missingFields };
+    }
+    for (const sp of doc.spaces) {
+      if (
+        !isRecord(sp) ||
+        !isNonEmptyString(sp.id) ||
+        !isNonEmptyString(sp.name) ||
+        !Array.isArray(sp.walls) ||
+        !Array.isArray(sp.modules)
+      ) {
+        return { ok: false, errorFr: FR.validation.missingFields };
       }
     }
   }
