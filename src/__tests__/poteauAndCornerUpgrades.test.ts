@@ -444,4 +444,45 @@ describe('Poteau snapping, worktop cutout, caisson_haut_angle_l & 2cm electro ga
     const spotsWithUpper = buildCeilingSpotPreset(smallWalls, 'auto_smart', [upperCab]);
     expect(spotsWithUpper.every((s) => s.zMm >= 640)).toBe(true);
   });
+
+  it('maintient le jeu de 20 mm entre un caisson isolé (sans autres caissons) et un réfrigérateur', () => {
+    const doc = createCuisineEnLTemplate();
+    const northWall = doc.walls[0];
+    const fridge: SceneProp = {
+      id: 'prop-fridge-gap',
+      ref: 'E77',
+      type: 'refrigerateur',
+      category: 'electromenager',
+      nameFr: 'Réfrigérateur combiné',
+      xMm: 1000, // spans x = 700..1300
+      yMm: 0,
+      zMm: 406,
+      rotationYRad: 0,
+      widthMm: 600,
+      heightMm: 1900,
+      depthMm: 650,
+      colorHex: '#c8cdd3',
+    };
+    const cab: ModuleInstance = {
+      id: 'cab-next-fridge',
+      ref: 'C77',
+      type: 'caisson_bas',
+      nameFr: 'Caisson bas',
+      xMm: 1580, // too close to fridge right edge (1300 -> center 1600 would be 0mm, 1620 is 20mm)
+      yMm: 0,
+      zMm: 375,
+      rotationYRad: 0,
+      widthMm: 600,
+      heightMm: 860,
+      depthMm: 600,
+      doorCount: 1,
+      drawerCount: 0,
+      shelfCount: 1,
+    };
+    const snapped = snapModulePosition(cab, [northWall], [], {
+      props: [fridge],
+      applianceCabinetGapMm: 20,
+    });
+    expect(snapped.xMm).toBe(1620); // 1300 + 300 + 20mm gap
+  });
 });

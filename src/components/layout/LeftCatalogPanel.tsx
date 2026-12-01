@@ -120,6 +120,29 @@ export function LeftCatalogPanel() {
       },
       autoUtils
     );
+    if (type === 'caisson_sous_evier') {
+      const sinkSpec = PROPS_CATALOG_BY_TYPE.evier_mitigeur;
+      if (sinkSpec) {
+        addPropWithUtilities(
+          {
+            type: 'evier_mitigeur',
+            category: sinkSpec.category,
+            nameFr: sinkSpec.nameFr,
+            xMm: spawn.xMm,
+            yMm: Math.round(spawn.yMm + spec.defaultHeightMm + 38),
+            zMm: spawn.zMm,
+            rotationYRad: spawn.rotationYRad,
+            attachedWallId: spawn.attachedWallId,
+            widthMm: Math.min(sinkSpec.defaultWidthMm, Math.max(450, spec.defaultWidthMm - 40)),
+            heightMm: sinkSpec.defaultHeightMm,
+            depthMm: Math.min(sinkSpec.defaultDepthMm, Math.max(400, spec.defaultDepthMm - 80)),
+            colorHex: sinkSpec.defaultColorHex,
+            finish: sinkSpec.defaultFinish,
+          },
+          []
+        );
+      }
+    }
     selectEntity(newId, 'module');
     setActiveTool('select');
   };

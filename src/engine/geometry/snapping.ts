@@ -613,6 +613,7 @@ export function snapModulePosition(
   }
 
   // Stage 2 — Cabinet-to-Cabinet Snap
+  let snappedToCabinetU = false;
   if (enableCabinetSnap && peers.length > 0) {
     if (matchedWm && matchedNormal) {
       const candYMin = yMm;
@@ -680,6 +681,7 @@ export function snapModulePosition(
       }
 
       if (bestUTarget !== null && !guides.some((g) => g.labelFr?.startsWith('Angle '))) {
+        snappedToCabinetU = true;
         matchedU = bestUTarget;
         xMm =
           matchedWm.start.x +
@@ -709,58 +711,6 @@ export function snapModulePosition(
           z2Mm: gz2,
           labelFr: 'Alignement caisson',
         });
-      }
-
-      // Enforce / snap appliance-to-cabinet clearance (default 20 mm = 2 cm)
-      const applianceGapMm = Math.max(0, options.applianceCabinetGapMm ?? 20);
-      if (
-        options.props &&
-        options.props.length > 0 &&
-        candidate.type !== 'plan_de_travail' &&
-        candidate.type !== 'credence' &&
-        candidate.type !== 'plinthe' &&
-        !guides.some((g) => g.labelFr?.startsWith('Angle '))
-      ) {
-        let bestAppDelta = Infinity;
-        let bestAppU: number | null = null;
-        for (const p of options.props) {
-          if (!FLOOR_ELECTRO_GAP_TYPES.has(p.type)) continue;
-          if (candYMax <= p.yMm || candYMin >= p.yMm + p.heightMm) continue;
-          const propProj = projectModuleToWall(matchedWm, p);
-          if (Math.abs(propProj.dMinMm - matchedWm.wall.thicknessMm / 2) > 220) continue;
-
-          const minClearLeft = propProj.uMinMm - matchedHalfSpanU - applianceGapMm;
-          const minClearRight = propProj.uMaxMm + matchedHalfSpanU + applianceGapMm;
-
-          if (bestUTarget === null) {
-            for (const targetU of [minClearLeft, minClearRight]) {
-              const delta = Math.abs(targetU - matchedU);
-              if (delta <= cabinetSnapThresholdMm && delta < bestAppDelta) {
-                bestAppDelta = delta;
-                bestAppU = targetU;
-              }
-            }
-          }
-          // Enforce minimum clearance so cabinet never sits closer than applianceGapMm
-          if (applianceGapMm > 0 && matchedU > minClearLeft + 0.5 && matchedU < minClearRight - 0.5) {
-            bestAppU =
-              Math.abs(matchedU - minClearLeft) <= Math.abs(matchedU - minClearRight)
-                ? minClearLeft
-                : minClearRight;
-            break;
-          }
-        }
-        if (bestAppU !== null) {
-          matchedU = bestAppU;
-          xMm =
-            matchedWm.start.x +
-            matchedWm.tangent.x * matchedU +
-            matchedNormal.x * matchedTargetOffset;
-          zMm =
-            matchedWm.start.z +
-            matchedWm.tangent.z * matchedU +
-            matchedNormal.z * matchedTargetOffset;
-        }
       }
     } else {
       // Free-standing snap along candidate's local axes
@@ -851,6 +801,61 @@ export function snapModulePosition(
           labelFr: 'Alignement façade',
         });
       }
+    }
+  }
+
+  // Stage 2b — Appliance-to-Cabinet Clearance (runs even when peers.length === 0, for all floor electro incl. fridges)
+  if (
+    enableCabinetSnap &&
+    matchedWm &&
+    matchedNormal &&
+    options.props &&
+    options.props.length > 0 &&
+    candidate.type !== 'plan_de_travail' &&
+    candidate.type !== 'credence' &&
+    candidate.type !== 'plinthe'
+  ) {
+    const applianceGapMm = Math.max(0, options.applianceCabinetGapMm ?? 20);
+    const candYMin = yMm;
+    const candYMax = yMm + candidate.heightMm;
+    let bestAppDelta = Infinity;
+    let bestAppU: number | null = null;
+    for (const p of options.props) {
+      if (!FLOOR_ELECTRO_GAP_TYPES.has(p.type)) continue;
+      if (candYMax <= p.yMm || candYMin >= p.yMm + p.heightMm) continue;
+      const propProj = projectModuleToWall(matchedWm, p);
+      if (Math.abs(propProj.dMinMm - matchedWm.wall.thicknessMm / 2) > 450) continue;
+
+      const minClearLeft = propProj.uMinMm - matchedHalfSpanU - applianceGapMm;
+      const minClearRight = propProj.uMaxMm + matchedHalfSpanU + applianceGapMm;
+
+      if (!snappedToCabinetU) {
+        for (const targetU of [minClearLeft, minClearRight]) {
+          const delta = Math.abs(targetU - matchedU);
+          if (delta <= Math.max(cabinetSnapThresholdMm, 100) && delta < bestAppDelta) {
+            bestAppDelta = delta;
+            bestAppU = targetU;
+          }
+        }
+      }
+      if (applianceGapMm > 0 && matchedU > minClearLeft + 0.5 && matchedU < minClearRight - 0.5) {
+        bestAppU =
+          Math.abs(matchedU - minClearLeft) <= Math.abs(matchedU - minClearRight)
+            ? minClearLeft
+            : minClearRight;
+        break;
+      }
+    }
+    if (bestAppU !== null) {
+      matchedU = bestAppU;
+      xMm =
+        matchedWm.start.x +
+        matchedWm.tangent.x * matchedU +
+        matchedNormal.x * matchedTargetOffset;
+      zMm =
+        matchedWm.start.z +
+        matchedWm.tangent.z * matchedU +
+        matchedNormal.z * matchedTargetOffset;
     }
   }
 

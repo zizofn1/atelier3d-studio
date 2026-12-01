@@ -185,11 +185,11 @@ describe('v1.0.0 — Rendu 2K, façade Bois/Vitrée, auto-coupe ciblée, sens po
     ).toBe(true);
   });
 
-  it('expose la version v1.3.0 et conserve najia.atelier3d.json intact face à najia_copie.atelier3d.json', () => {
+  it('expose la version v1.3.1 et conserve najia.atelier3d.json intact face à najia_copie.atelier3d.json', () => {
     const pkg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8'));
-    expect(pkg.version).toBe('1.3.0');
-    expect(APP_VERSION).toBe('1.3.0');
-    expect(APP_VERSION_BADGE).toBe('v1.3.0');
+    expect(pkg.version).toBe('1.3.1');
+    expect(APP_VERSION).toBe('1.3.1');
+    expect(APP_VERSION_BADGE).toBe('v1.3.1');
 
     const origPath = path.resolve(process.cwd(), 'najia.atelier3d.json');
     const copyPath = path.resolve(process.cwd(), 'najia_copie.atelier3d.json');
