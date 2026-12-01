@@ -547,11 +547,13 @@ function Wall3DMesh({
                   {/* 3 visible brushed steel barrel hinges (paumelles) on hinge jamb */}
                   {[-oh * 0.34, 0, oh * 0.34].map((hy, hIdx) => {
                     const isRight = op.hingeSide === 'right';
+                    const swingZSign =
+                      op.swingDirection === 'outward' ? -inwardLocalZSign : inwardLocalZSign;
                     const hingeX = isRight ? ow / 2 - frameT - 0.004 : -ow / 2 + frameT + 0.004;
                     return (
                       <mesh
                         key={`hinge-${hIdx}`}
-                        position={[hingeX, hy, inwardLocalZSign * (thicknessM / 2 + 0.004)]}
+                        position={[hingeX, hy, swingZSign * (thicknessM / 2 + 0.004)]}
                         material={MAT_CHROME}
                       >
                         <cylinderGeometry args={[0.007, 0.007, 0.075, 10]} />
@@ -562,6 +564,8 @@ function Wall3DMesh({
                   {/* High-detail Architectural Door Leaf with Recessed Moldings & Dual-Side Lever Handles */}
                   {(() => {
                     const isRight = op.hingeSide === 'right';
+                    const swingZSign =
+                      op.swingDirection === 'outward' ? -inwardLocalZSign : inwardLocalZSign;
                     const leafW = Math.max(0.3, ow - frameT * 2);
                     const leafH = Math.max(0.8, oh - frameT);
                     const panelW = Math.max(0.22, leafW - 0.2);
@@ -569,8 +573,8 @@ function Wall3DMesh({
                     const pivotX = isRight ? ow / 2 - frameT : -ow / 2 + frameT;
                     return (
                       <group
-                        position={[pivotX, 0, inwardLocalZSign * (thicknessM / 2 - 0.01)]}
-                        rotation={[0, inwardLocalZSign * dirSign * 0.28, 0]}
+                        position={[pivotX, 0, swingZSign * (thicknessM / 2 - 0.01)]}
+                        rotation={[0, swingZSign * dirSign * 0.28, 0]}
                       >
                         {/* Solid wood door leaf */}
                         <mesh position={[dirSign * (leafW / 2), 0, 0]} castShadow receiveShadow material={MAT_DOOR_LEAF}>
@@ -934,8 +938,8 @@ export function RoomMesh({
 
   // Ceiling recessed spotlights (user-customized positions or default 2x2 grid)
   const ceilingLighting = useMemo(
-    () => resolveCeilingLighting(doc.walls, doc.ceilingLighting),
-    [doc.walls, doc.ceilingLighting]
+    () => resolveCeilingLighting(doc.walls, doc.ceilingLighting, doc.modules),
+    [doc.walls, doc.ceilingLighting, doc.modules]
   );
 
   const ceilingY = doc.ceilingHeightMm * MM;

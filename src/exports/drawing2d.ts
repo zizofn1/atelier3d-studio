@@ -141,11 +141,12 @@ function formatWallOpeningOnPlan(
     // Door leaf + quarter-circle swing arc into the room (respecting hingeSide left/right)
     const r = opening.widthMm;
     const isRightHinge = opening.hingeSide === 'right';
+    const swingSign = opening.swingDirection === 'outward' ? -1 : 1;
     const hinge = isRightHinge ? p2 : p1;
     const latch = isRightHinge ? p1 : p2;
     const leafEnd = {
-      x: hinge.x + wm.inwardNormal.x * r,
-      y: hinge.y + wm.inwardNormal.z * r,
+      x: hinge.x + wm.inwardNormal.x * r * swingSign,
+      y: hinge.y + wm.inwardNormal.z * r * swingSign,
     };
     lines.push({
       x1: hinge.x,

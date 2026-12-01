@@ -185,8 +185,8 @@ export function FloorplanCanvas() {
   const collisions = useMemo(() => selectProjectCollisions(doc), [doc]);
   const collisionModuleIds = useMemo(() => selectCollisionModuleIds(doc), [doc]);
   const ceilingLighting = useMemo(
-    () => resolveCeilingLighting(doc.walls, doc.ceilingLighting),
-    [doc.walls, doc.ceilingLighting]
+    () => resolveCeilingLighting(doc.walls, doc.ceilingLighting, doc.modules),
+    [doc.walls, doc.ceilingLighting, doc.modules]
   );
   const fixableSolutions = useMemo(() => {
     const map = new Map<string, ModuleAutoFitSolution>();
@@ -1514,12 +1514,13 @@ export function FloorplanCanvas() {
 
             const r = op.widthMm;
             const isRightHinge = op.hingeSide === 'right';
+            const swingSign = op.swingDirection === 'outward' ? -1 : 1;
             const hingeX = isRightHinge ? p2x : p1x;
             const hingeZ = isRightHinge ? p2z : p1z;
             const latchX = isRightHinge ? p1x : p2x;
             const latchZ = isRightHinge ? p1z : p2z;
-            const leafEndX = hingeX + wm.inwardNormal.x * r;
-            const leafEndZ = hingeZ + wm.inwardNormal.z * r;
+            const leafEndX = hingeX + wm.inwardNormal.x * r * swingSign;
+            const leafEndZ = hingeZ + wm.inwardNormal.z * r * swingSign;
             const cross =
               (latchX - hingeX) * (leafEndZ - hingeZ) - (latchZ - hingeZ) * (leafEndX - hingeX);
             const sweep = cross >= 0 ? 1 : 0;

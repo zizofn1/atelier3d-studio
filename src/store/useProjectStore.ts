@@ -682,7 +682,11 @@ export const useProjectStore = create<ProjectStoreState>()(
             spotIntensity: DEFAULT_SPOT_INTENSITY,
             spotsEnabled: true,
           };
-          const spots = buildCeilingSpotPreset(state.document.walls, preset);
+          const spots = buildCeilingSpotPreset(
+            state.document.walls,
+            preset,
+            state.document.modules
+          );
           return {
             document: touchDocument({
               ...state.document,

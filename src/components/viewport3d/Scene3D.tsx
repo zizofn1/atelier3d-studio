@@ -482,8 +482,8 @@ function SceneContent({ cameraZones, targetFov, onContextLostChange }: SceneCont
   const bounds = useMemo(() => computeRoomBounds(doc.walls, true), [doc.walls]);
   const wallMetricsList = useMemo(() => analyzeWalls(doc.walls), [doc.walls]);
   const ceilingLighting = useMemo(
-    () => resolveCeilingLighting(doc.walls, doc.ceilingLighting),
-    [doc.walls, doc.ceilingLighting]
+    () => resolveCeilingLighting(doc.walls, doc.ceilingLighting, doc.modules),
+    [doc.walls, doc.ceilingLighting, doc.modules]
   );
   const enabledCeilingSpots = useMemo(
     () =>
@@ -929,8 +929,8 @@ export function Scene3D() {
   const updateWall = useProjectStore((s) => s.updateWall);
   const updateCeilingLighting = useProjectStore((s) => s.updateCeilingLighting);
   const resolvedCeilingLighting = useMemo(
-    () => resolveCeilingLighting(doc.walls, doc.ceilingLighting),
-    [doc.walls, doc.ceilingLighting]
+    () => resolveCeilingLighting(doc.walls, doc.ceilingLighting, doc.modules),
+    [doc.walls, doc.ceilingLighting, doc.modules]
   );
   const selectedWall =
     selectedKind === 'wall' && selectedId

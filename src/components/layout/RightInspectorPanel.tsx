@@ -128,14 +128,19 @@ export function RightInspectorPanel() {
     ? document.modules.filter((m) => selectedIds.includes(m.id))
     : [];
   const collisions = selectProjectCollisions(document);
-  const ceilingLighting = resolveCeilingLighting(document.walls, document.ceilingLighting);
+  const ceilingLighting = resolveCeilingLighting(
+    document.walls,
+    document.ceilingLighting,
+    document.modules
+  );
   const isMultiSpots = selectedKind === 'spot' && selectedIds.length > 1;
   const multiSpots = isMultiSpots
     ? ceilingLighting.spots.filter((sp) => selectedIds.includes(sp.id))
     : [];
+  const applianceCabinetGapMm = useUIStore((s) => s.applianceCabinetGapMm);
   const selectedFitSolution: ModuleAutoFitSolution | null =
     !isMultiModules && selected?.kind === 'module'
-      ? computeModuleFitSolution(document, selected.entity.id)
+      ? computeModuleFitSolution(document, selected.entity.id, applianceCabinetGapMm)
       : null;
 
   const firstCollisionFix: ModuleAutoFitSolution | null = (() => {
@@ -144,7 +149,7 @@ export function RightInspectorPanel() {
     for (const c of collisions) {
       if (seen.has(c.moduleId)) continue;
       seen.add(c.moduleId);
-      const sol = computeModuleFitSolution(document, c.moduleId);
+      const sol = computeModuleFitSolution(document, c.moduleId, applianceCabinetGapMm);
       if (sol) return sol;
     }
     return null;
@@ -263,6 +268,7 @@ export function RightInspectorPanel() {
                   <div className="grid grid-cols-2 gap-1">
                     {(
                       [
+                        { id: 'auto_smart', label: 'Auto (Surface & Hauts)' },
                         { id: 'grid_2x2', label: 'Grille 2×2' },
                         { id: 'center_1', label: 'Centré (1)' },
                         { id: 'line_x', label: 'Ligne H (3)' },
@@ -2357,6 +2363,34 @@ export function RightInspectorPanel() {
                     }`}
                   >
                     Droite
+                  </button>
+                </div>
+
+                <span className="block pt-1 text-atelier-muted">Ouverture (Intérieur / Extérieur)</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="opening-swing-inward"
+                    onClick={() => updateOpening(selected.entity.id, { swingDirection: 'inward' })}
+                    className={`h-8 rounded-md border text-xs font-medium transition-colors ${
+                      (selected.entity.swingDirection ?? 'inward') === 'inward'
+                        ? 'border-atelier-accent bg-atelier-accent/20 text-atelier-accent-text'
+                        : 'border-atelier-border bg-atelier-panel text-atelier-muted hover:text-atelier-fg'
+                    }`}
+                  >
+                    Intérieur
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="opening-swing-outward"
+                    onClick={() => updateOpening(selected.entity.id, { swingDirection: 'outward' })}
+                    className={`h-8 rounded-md border text-xs font-medium transition-colors ${
+                      selected.entity.swingDirection === 'outward'
+                        ? 'border-atelier-accent bg-atelier-accent/20 text-atelier-accent-text'
+                        : 'border-atelier-border bg-atelier-panel text-atelier-muted hover:text-atelier-fg'
+                    }`}
+                  >
+                    Extérieur
                   </button>
                 </div>
               </div>

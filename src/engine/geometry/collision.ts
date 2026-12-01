@@ -250,7 +250,8 @@ export function detectProjectCollisions(
     const opYMin = opening.sillHeightMm;
     const opYMax = opYMin + opening.heightMm;
     const dFace = wm.wall.thicknessMm / 2;
-    const frontClearance = opening.kind === 'porte' ? 400 : 150;
+    const frontClearance =
+      opening.kind === 'porte' ? (opening.swingDirection === 'outward' ? 80 : 400) : 150;
 
     for (const mod of modules) {
       const yOv = Math.min(mod.yMm + mod.heightMm, opYMax) - Math.max(mod.yMm, opYMin);

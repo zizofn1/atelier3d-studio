@@ -273,7 +273,7 @@ export function buildCyclesSceneConfig(
     renderTuning?: CyclesRenderTuning;
   } = {}
 ): CyclesRenderConfigPayload {
-  const ceiling = resolveCeilingLighting(doc.walls, doc.ceilingLighting);
+  const ceiling = resolveCeilingLighting(doc.walls, doc.ceilingLighting, doc.modules);
 
   const ledStrips: CyclesRenderConfigPayload['lighting']['ledStrips'] = [];
   for (const mod of doc.modules) {

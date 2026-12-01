@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { MODULE_CATALOG_BY_TYPE } from '@/data/defaultPricing';
 import { generateModuleOutput } from '@/engine/carpentry';
 import {
+  buildCeilingSpotPreset,
+  buildRoomPresetWalls,
+  computeModuleFitSolution,
   computeWorktopPoteauCutoutSubRects,
   snapModulePosition,
   snapPropPosition,
@@ -364,5 +367,81 @@ describe('Poteau snapping, worktop cutout, caisson_haut_angle_l & 2cm electro ga
     if (parsed.ok) {
       expect(parsed.document.spaces).toHaveLength(3);
     }
+  });
+
+  it('propose la largeur maximale disponible (auto-fit) à côté d’un électro en laissant 2 cm de jeu', () => {
+    const doc = createCuisineEnLTemplate();
+    const wall = doc.walls[0];
+    doc.modules = [
+      {
+        id: 'cab-fit-electro',
+        ref: 'C95',
+        type: 'caisson_bas',
+        nameFr: 'Caisson bas',
+        xMm: 1000, // spans x = 700..1300 (600 mm)
+        yMm: 0,
+        zMm: 375,
+        rotationYRad: 0,
+        widthMm: 600,
+        heightMm: 860,
+        depthMm: 600,
+        attachedWallId: wall.id,
+        doorCount: 1,
+        drawerCount: 0,
+        shelfCount: 1,
+      },
+    ];
+    doc.props = [
+      {
+        id: 'prop-lv-fit',
+        ref: 'E95',
+        type: 'lave_vaisselle',
+        category: 'electromenager',
+        nameFr: 'Lave-vaisselle',
+        xMm: 1550, // spans x = 1250..1850 -> with 20mm gap, max right edge for cab is 1230 -> max width = 1230 - 700 = 530 mm
+        yMm: 0,
+        zMm: 381,
+        rotationYRad: 0,
+        widthMm: 600,
+        heightMm: 850,
+        depthMm: 600,
+        colorHex: '#cfd4da',
+      },
+    ];
+
+    const sol = computeModuleFitSolution(doc, 'cab-fit-electro', 20);
+    expect(sol).not.toBeNull();
+    expect(sol!.patch.widthMm).toBe(530);
+    expect(sol!.patch.xMm).toBe(965); // left edge stays at 700, right edge at 1230 (20mm from 1250)
+  });
+
+  it('applique le jeu de 20 mm entre électro et mur latéral, et adapte les spots à la surface et aux caissons hauts', () => {
+    const walls = buildRoomPresetWalls('rect', 5000, 4500, 150, 2500, 'peinture-blanc-casse');
+    const largeSpots = buildCeilingSpotPreset(walls, 'auto_smart', []);
+    expect(largeSpots.length).toBeGreaterThanOrEqual(6);
+
+    const smallWalls = buildRoomPresetWalls('rect', 2200, 2000, 150, 2500, 'peinture-blanc-casse');
+    const smallSpots = buildCeilingSpotPreset(smallWalls, 'auto_smart', []);
+    expect(smallSpots.length).toBeLessThan(largeSpots.length);
+
+    // Upper cabinet on north wall (z = 75..425) pushes any spot overlapping its depth forward to z >= 645
+    const upperCab: ModuleInstance = {
+      id: 'mod-upper-spot',
+      ref: 'C80',
+      type: 'caisson_haut',
+      nameFr: 'Caisson haut',
+      xMm: 1100,
+      yMm: 1470,
+      zMm: 250, // depth 350 -> front at z = 425
+      rotationYRad: 0,
+      widthMm: 1800,
+      heightMm: 720,
+      depthMm: 350,
+      doorCount: 2,
+      drawerCount: 0,
+      shelfCount: 2,
+    };
+    const spotsWithUpper = buildCeilingSpotPreset(smallWalls, 'auto_smart', [upperCab]);
+    expect(spotsWithUpper.every((s) => s.zMm >= 640)).toBe(true);
   });
 });

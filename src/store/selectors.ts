@@ -76,7 +76,7 @@ export function selectSelectedEntity(
       return { kind: 'floor', entity: { id: 'sol' } };
     }
     case 'spot': {
-      const { spots } = resolveCeilingLighting(doc.walls, doc.ceilingLighting);
+      const { spots } = resolveCeilingLighting(doc.walls, doc.ceilingLighting, doc.modules);
       const entity = spots.find((s) => s.id === selectedId);
       return entity ? { kind: 'spot', entity } : null;
     }

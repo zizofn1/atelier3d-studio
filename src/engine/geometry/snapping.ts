@@ -1441,12 +1441,15 @@ export function snapPropPosition(
         : getWallInteriorSpanMm(bestWm, wallMetrics);
       const cornerThreshold = 180;
       let snappedU = bestU;
+      const sideWallClearanceMm = isFloorAppliance
+        ? Math.max(0, options.applianceCabinetGapMm ?? clearanceMm)
+        : clearanceMm;
       const startCorner = bestIsPoteau ? null : findCornerWallAtEndpoint(bestWm, bestWm.start, wallMetrics);
-      const cornerUStart = wallSpan.startInsetMm + bestHalfSpanU + clearanceMm;
+      const cornerUStart = wallSpan.startInsetMm + bestHalfSpanU + sideWallClearanceMm;
       const endCorner = bestIsPoteau ? null : findCornerWallAtEndpoint(bestWm, bestWm.end, wallMetrics);
-      const cornerUEnd = bestWm.lengthMm - wallSpan.endInsetMm - bestHalfSpanU - clearanceMm;
+      const cornerUEnd = bestWm.lengthMm - wallSpan.endInsetMm - bestHalfSpanU - sideWallClearanceMm;
 
-      if (startCorner && Math.abs(bestU - cornerUStart) <= cornerThreshold) {
+      if (startCorner && (Math.abs(bestU - cornerUStart) <= cornerThreshold || bestU < cornerUStart)) {
         snappedU = cornerUStart;
         const otherHalfT = startCorner.wall.thicknessMm / 2;
         guides.push({
@@ -1457,7 +1460,7 @@ export function snapPropPosition(
           z2Mm: startCorner.end.z + startCorner.inwardNormal.z * otherHalfT,
           labelFr: `Angle ${startCorner.wall.labelFr ?? 'Mur'}`,
         });
-      } else if (endCorner && Math.abs(bestU - cornerUEnd) <= cornerThreshold) {
+      } else if (endCorner && (Math.abs(bestU - cornerUEnd) <= cornerThreshold || bestU > cornerUEnd)) {
         snappedU = cornerUEnd;
         const otherHalfT = endCorner.wall.thicknessMm / 2;
         guides.push({

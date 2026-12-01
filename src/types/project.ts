@@ -105,6 +105,8 @@ export interface WallOpening {
   sillHeightMm: number;
   /** Door opening hinge side ('left' default or 'right'). */
   hingeSide?: 'left' | 'right';
+  /** Door opening swing direction: 'inward' (into room, default) or 'outward' (outside room). */
+  swingDirection?: 'inward' | 'outward';
 }
 
 export type RoomUtilityKind = 'poteau' | 'poutre' | 'prise' | 'arrivee_eau';

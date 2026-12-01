@@ -35,9 +35,21 @@ const MIN_FIT_HEIGHT_MM = 80;
  * The non-colliding edge stays flush where it was snapped (e.g. against a neighboring cabinet),
  * while only the overflowing edge is trimmed flush to the wall/obstacle face.
  */
+const FLOOR_APPLIANCE_FIT_TYPES = new Set([
+  'refrigerateur',
+  'refrigerateur_americain',
+  'refrigerateur_encastrable',
+  'congelateur_armoire',
+  'congelateur_coffre',
+  'lave_vaisselle',
+  'machine_laver',
+  'seche_linge',
+]);
+
 export function computeModuleFitSolution(
   doc: ProjectDocument,
-  moduleId: string
+  moduleId: string,
+  applianceCabinetGapMm = 20
 ): ModuleAutoFitSolution | null {
   const mod = doc.modules.find((m) => m.id === moduleId);
   if (!mod) return null;
@@ -189,6 +201,60 @@ export function computeModuleFitSolution(
     } else if (oXMax > xMax && rightPen > 1 && rightPen < mod.widthMm - MIN_FIT_WIDTH_MM) {
       xMax = Math.min(xMax, oXMin);
       reasons.push(other.ref);
+    }
+  }
+
+  // 2b. Resolve overlaps or insufficient clearance (< applianceCabinetGapMm) with floor appliances
+  const safeGapMm = Math.max(0, applianceCabinetGapMm);
+  if (
+    mod.type !== 'plan_de_travail' &&
+    mod.type !== 'credence' &&
+    mod.type !== 'plinthe' &&
+    doc.props &&
+    doc.props.length > 0
+  ) {
+    for (const prop of doc.props) {
+      if (!FLOOR_APPLIANCE_FIT_TYPES.has(prop.type)) continue;
+      const yOv = testYOverlap(
+        mod.yMm,
+        mod.yMm + mod.heightMm,
+        prop.yMm,
+        prop.yMm + prop.heightMm,
+        0.5
+      );
+      if (!yOv.overlaps) continue;
+
+      const propCorners = getModuleCorners2D(prop);
+      let pXMin = Infinity;
+      let pXMax = -Infinity;
+      let pZMin = Infinity;
+      let pZMax = -Infinity;
+      for (const c of propCorners) {
+        const lx = (c.x - mod.xMm) * axisX.x + (c.z - mod.zMm) * axisX.z;
+        const lz = (c.x - mod.xMm) * axisZ.x + (c.z - mod.zMm) * axisZ.z;
+        if (lx < pXMin) pXMin = lx;
+        if (lx > pXMax) pXMax = lx;
+        if (lz < pZMin) pZMin = lz;
+        if (lz > pZMax) pZMax = lz;
+      }
+
+      const zOv = Math.min(zMax, pZMax) - Math.max(zMin, pZMin);
+      if (zOv <= 2) continue;
+
+      const expMin = pXMin - safeGapMm;
+      const expMax = pXMax + safeGapMm;
+      const leftPen = expMax - xMin;
+      const rightPen = xMax - expMin;
+      const xOv = Math.min(xMax, expMax) - Math.max(xMin, expMin);
+      if (xOv <= 1) continue;
+
+      if (expMin < xMin && leftPen > 1 && leftPen < mod.widthMm - MIN_FIT_WIDTH_MM) {
+        xMin = Math.max(xMin, expMax);
+        reasons.push(prop.nameFr);
+      } else if (expMax > xMax && rightPen > 1 && rightPen < mod.widthMm - MIN_FIT_WIDTH_MM) {
+        xMax = Math.min(xMax, expMin);
+        reasons.push(prop.nameFr);
+      }
     }
   }
 

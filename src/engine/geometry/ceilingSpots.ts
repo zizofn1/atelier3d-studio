@@ -1,8 +1,15 @@
-import type { CeilingLightingConfig, CeilingSpotLight, WallSegment } from '@/types';
+import type {
+  CeilingLightingConfig,
+  CeilingSpotLight,
+  ModuleInstance,
+  ModuleType,
+  WallSegment,
+} from '@/types';
 import {
   analyzeWalls,
   computeRoomBounds,
   extractPrimaryRoomPolygon,
+  getModuleAxes2D,
   projectPointToWall,
 } from './wallMath';
 import { findSafeRoomInteriorPoint, isPointInPolygonXZ } from './cameraZones';
@@ -11,7 +18,60 @@ export const DEFAULT_SPOT_INTENSITY = 0.6;
 export const MIN_SPOT_INTENSITY = 0;
 export const MAX_SPOT_INTENSITY = 1.5;
 
-export type CeilingSpotPreset = 'grid_2x2' | 'center_1' | 'line_x' | 'line_z';
+export type CeilingSpotPreset = 'grid_2x2' | 'center_1' | 'line_x' | 'line_z' | 'auto_smart';
+
+const UPPER_OR_TALL_OBSTACLE_TYPES = new Set<ModuleType>([
+  'caisson_haut',
+  'meuble_haut_vitre',
+  'caisson_haut_angle',
+  'caisson_haut_angle_l',
+  'caisson_haut_angle_aveugle',
+  'caisson_sur_frigo',
+  'caisson_haut_relevant',
+  'colonne',
+  'colonne_garde_manger',
+  'colonne_mixte_tiroirs_portes',
+  'meuble_vitrine',
+  'dressing_penderie',
+  'dressing_etagere',
+  'dressing_tiroirs',
+  'portes_battantes',
+  'portes_coulissantes',
+  'colonne_sdb',
+]);
+
+/**
+ * Nudges a ceiling spot out of any upper or tall cabinet footprint so it sits
+ * cleanly in front of the cabinet (~220 mm past its front face) to illuminate
+ * both the doors and countertop without being blocked.
+ */
+function nudgeSpotClearOfUpperCabinets(
+  x: number,
+  z: number,
+  modules: ModuleInstance[] = []
+): [number, number] {
+  let sx = x;
+  let sz = z;
+  const frontMarginMm = 220;
+  for (const mod of modules) {
+    if (!UPPER_OR_TALL_OBSTACLE_TYPES.has(mod.type) && mod.yMm + mod.heightMm < 1500) {
+      continue;
+    }
+    const { axisX, axisZ } = getModuleAxes2D(mod.rotationYRad);
+    const dx = sx - mod.xMm;
+    const dz = sz - mod.zMm;
+    const lx = dx * axisX.x + dz * axisX.z;
+    const lz = dx * axisZ.x + dz * axisZ.z;
+    const hw = mod.widthMm / 2 + 60;
+    const hd = mod.depthMm / 2;
+    if (Math.abs(lx) <= hw && lz >= -hd - 40 && lz < hd + frontMarginMm) {
+      const push = hd + frontMarginMm - lz;
+      sx += axisZ.x * push;
+      sz += axisZ.z * push;
+    }
+  }
+  return [sx, sz];
+}
 
 /**
  * Computes the vertical ceiling light position in meters, staying strictly below
@@ -23,7 +83,8 @@ export function computeCeilingLightYM(ceilingHeightMm: number): number {
 
 export function buildCeilingSpotPreset(
   walls: WallSegment[],
-  preset: CeilingSpotPreset
+  preset: CeilingSpotPreset,
+  modules: ModuleInstance[] = []
 ): CeilingSpotLight[] {
   const bounds = computeRoomBounds(walls, true);
   const wallMetrics = analyzeWalls(walls);
@@ -114,6 +175,26 @@ export function buildCeilingSpotPreset(
     return toSpotLights(accepted);
   }
 
+  if (preset === 'auto_smart') {
+    // Area-based grid (~1 spot per 1.5m x 1.5m) shifted clear of upper/tall cabinets
+    const netW = Math.max(400, bounds.widthMm - wallMarginMm * 2);
+    const netD = Math.max(400, bounds.depthMm - wallMarginMm * 2);
+    const cols = Math.max(1, Math.min(5, Math.round(netW / 1500)));
+    const rows = Math.max(1, Math.min(5, Math.round(netD / 1500)));
+    const minX = bounds.minX + wallMarginMm;
+    const minZ = bounds.minZ + wallMarginMm;
+    const accepted: Array<[number, number]> = [];
+    for (let r = 0; r < rows; r++) {
+      const zBase = minZ + ((r + 0.5) / rows) * netD;
+      for (let c = 0; c < cols; c++) {
+        const xBase = minX + ((c + 0.5) / cols) * netW;
+        const [nx, nz] = nudgeSpotClearOfUpperCabinets(xBase, zBase, modules);
+        acceptCandidate(accepted, nx, nz);
+      }
+    }
+    return toSpotLights(accepted);
+  }
+
   // Default 2x2 grid: reject points outside L/U polygons instead of stacking them on safePt
   const accepted: Array<[number, number]> = [];
   const xOffsets = dx >= 120 ? [-dx, dx] : [0];
@@ -128,7 +209,8 @@ export function buildCeilingSpotPreset(
 
 export function resolveCeilingLighting(
   walls: WallSegment[],
-  cfg?: CeilingLightingConfig
+  cfg?: CeilingLightingConfig,
+  modules?: ModuleInstance[]
 ): {
   spotIntensity: number;
   spotsEnabled: boolean;
@@ -142,7 +224,11 @@ export function resolveCeilingLighting(
   );
   const spotsEnabled = cfg?.spotsEnabled ?? true;
   const hasCustom = Array.isArray(cfg?.spots) && cfg.spots.length > 0;
-  const spots = hasCustom ? cfg!.spots! : buildCeilingSpotPreset(walls, 'grid_2x2');
+  const spots = hasCustom
+    ? cfg!.spots!
+    : modules !== undefined
+      ? buildCeilingSpotPreset(walls, 'auto_smart', modules)
+      : buildCeilingSpotPreset(walls, 'grid_2x2');
   return {
     spotIntensity,
     spotsEnabled,
