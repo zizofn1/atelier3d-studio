@@ -86,6 +86,7 @@ const VALID_MODULE_TYPES = new Set<ModuleType>([
   'plan_de_travail',
   'credence',
   'plinthe',
+  'separon',
   'meuble_vasque',
   'meuble_double_vasque',
   'armoire_miroir_led',

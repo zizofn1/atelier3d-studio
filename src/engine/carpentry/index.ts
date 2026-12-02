@@ -113,6 +113,7 @@ export function generateModuleOutput(
     case 'plan_de_travail':
     case 'credence':
     case 'plinthe':
+    case 'separon':
       output = generateKitchenModule(module, globalDefaults);
       break;
 

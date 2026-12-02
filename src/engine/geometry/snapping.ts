@@ -62,6 +62,7 @@ const FLOOR_STANDING_TYPES = new Set<ModuleType>([
   'caisson_angle_pan_coupe',
   'ilot_central',
   'plinthe',
+  'separon',
   'meuble_buanderie',
   'dressing_penderie',
   'dressing_etagere',

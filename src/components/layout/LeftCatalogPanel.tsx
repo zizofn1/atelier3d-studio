@@ -68,6 +68,11 @@ export function LeftCatalogPanel() {
   const toggleAutoUtilitiesEnabled = useUIStore((s) => s.toggleAutoUtilitiesEnabled);
   const applianceCabinetGapMm = useUIStore((s) => s.applianceCabinetGapMm);
   const setApplianceCabinetGapMm = useUIStore((s) => s.setApplianceCabinetGapMm);
+  const clickToPlaceMode = useUIStore((s) => s.clickToPlaceMode);
+  const toggleClickToPlaceMode = useUIStore((s) => s.toggleClickToPlaceMode);
+  const pendingPlacement = useUIStore((s) => s.pendingPlacement);
+  const setPendingPlacement = useUIStore((s) => s.setPendingPlacement);
+  const clearPendingPlacement = useUIStore((s) => s.clearPendingPlacement);
   const setActiveTool = useUIStore((s) => s.setActiveTool);
   const activeWallId = useUIStore((s) => s.activeWallId);
   const displayUnit = useUIStore((s) => s.displayUnit);
@@ -88,6 +93,23 @@ export function LeftCatalogPanel() {
 
   const handleAddModule = (type: ModuleType) => {
     const spec = MODULE_CATALOG_BY_TYPE[type];
+    if (clickToPlaceMode) {
+      if (pendingPlacement?.kind === 'module' && pendingPlacement.type === type) {
+        clearPendingPlacement();
+      } else {
+        setPendingPlacement({
+          kind: 'module',
+          type,
+          nameFr: spec.nameFr,
+          widthMm: spec.defaultWidthMm,
+          heightMm: spec.defaultHeightMm,
+          depthMm: spec.defaultDepthMm,
+          defaultYMm: spec.defaultYMm,
+        });
+        setActiveTool('select');
+      }
+      return;
+    }
     const spawn = findInteriorSpawnPosition(document, spec, activeWallId);
     const autoUtils = autoUtilitiesEnabled
       ? computeAutoUtilitiesForPlacement(document, {
@@ -149,6 +171,23 @@ export function LeftCatalogPanel() {
 
   const handleAddProp = (type: ScenePropType) => {
     const spec = PROPS_CATALOG_BY_TYPE[type];
+    if (clickToPlaceMode) {
+      if (pendingPlacement?.kind === 'prop' && pendingPlacement.type === type) {
+        clearPendingPlacement();
+      } else {
+        setPendingPlacement({
+          kind: 'prop',
+          type,
+          nameFr: spec.nameFr,
+          widthMm: spec.defaultWidthMm,
+          heightMm: spec.defaultHeightMm,
+          depthMm: spec.defaultDepthMm,
+          defaultYMm: spec.defaultYMm,
+        });
+        setActiveTool('select');
+      }
+      return;
+    }
     const spawn = findPropSpawnPosition(document, spec, activeWallId);
     const autoUtils = autoUtilitiesEnabled
       ? computeAutoUtilitiesForPlacement(document, {
@@ -240,16 +279,49 @@ export function LeftCatalogPanel() {
         <span className="text-xs font-semibold uppercase tracking-wider text-atelier-muted">
           Bibliothèque
         </span>
-        <button
-          type="button"
-          data-testid="btn-collapse-left-panel"
-          onClick={toggleLeftPanel}
-          title="Réduire le panneau Catalogue (Tab)"
-          className="rounded p-1 text-atelier-muted hover:bg-atelier-surface hover:text-atelier-fg"
-        >
-          <PanelLeftClose className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="toggle-click-to-place"
+            onClick={toggleClickToPlaceMode}
+            title="Activer/désactiver le placement au clic sur le plan 2D ou 3D"
+            className={`rounded border px-1.5 py-0.5 text-xs font-medium transition-colors ${
+              clickToPlaceMode
+                ? 'border-atelier-accent bg-atelier-accent/15 text-atelier-accent-text'
+                : 'border-atelier-border bg-atelier-surface-2 text-atelier-muted hover:text-atelier-fg'
+            }`}
+          >
+            {clickToPlaceMode ? 'Au clic' : 'Auto'}
+          </button>
+          <button
+            type="button"
+            data-testid="btn-collapse-left-panel"
+            onClick={toggleLeftPanel}
+            title="Réduire le panneau Catalogue (Tab)"
+            className="rounded p-1 text-atelier-muted hover:bg-atelier-surface hover:text-atelier-fg"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        </div>
       </div>
+
+      {pendingPlacement && (
+        <div
+          data-testid="pending-placement-banner"
+          className="flex items-center justify-between gap-2 border-b border-atelier-accent/50 bg-atelier-accent/15 px-3 py-2 text-xs"
+        >
+          <span className="truncate font-medium text-atelier-accent-text">
+            Cliquez pour placer : {pendingPlacement.nameFr}
+          </span>
+          <button
+            type="button"
+            onClick={clearPendingPlacement}
+            className="shrink-0 rounded border border-atelier-border bg-atelier-panel px-1.5 py-0.5 text-xs text-atelier-fg hover:border-atelier-accent"
+          >
+            Annuler
+          </button>
+        </div>
+      )}
 
       {/* Sub-tabs */}
       <div className="grid grid-cols-2 gap-1 border-b border-atelier-border bg-atelier-surface-2 p-1.5">

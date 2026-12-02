@@ -567,6 +567,25 @@ export const MODULE_CATALOG: ModuleCatalogEntry[] = [
     defaultDrawerCount: 0,
     defaultShelfCount: 0,
   },
+  {
+    type: 'separon',
+    category: 'cuisine',
+    nameFr: 'Séparon / Joue latérale',
+    descriptionFr: 'Panneau vertical de séparation ou finition entre caisson, réfrigérateur ou mur.',
+    defaultWidthMm: 20,
+    defaultHeightMm: 2150,
+    defaultDepthMm: 620,
+    defaultYMm: 0,
+    minWidthMm: 20,
+    maxWidthMm: 150,
+    minHeightMm: 300,
+    maxHeightMm: 2800,
+    minDepthMm: 200,
+    maxDepthMm: 900,
+    defaultDoorCount: 0,
+    defaultDrawerCount: 0,
+    defaultShelfCount: 0,
+  },
 
   // Salle de Bain (5)
   {

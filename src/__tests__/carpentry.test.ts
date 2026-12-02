@@ -98,7 +98,8 @@ describe('Moteur Paramétrique Menuiserie (src/engine/carpentry)', () => {
       if (
         entry.type !== 'plan_de_travail' &&
         entry.type !== 'credence' &&
-        entry.type !== 'plinthe'
+        entry.type !== 'plinthe' &&
+        entry.type !== 'separon'
       ) {
         expect(out.hardware.length, `${entry.type} doit générer de la quincaillerie`).toBeGreaterThan(0);
       }

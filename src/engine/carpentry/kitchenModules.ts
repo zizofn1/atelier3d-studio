@@ -1640,6 +1640,24 @@ export function generateKitchenModule(
       break;
     }
 
+    case 'separon': {
+      panels.push(
+        makePanel(counter, {
+          nameFr: 'Séparon / Joue de finition',
+          role: 'joue_droite',
+          materialId: params.facadeMaterialId,
+          widthMm: D,
+          heightMm: H,
+          thicknessMm: W,
+          positionMm: [0, H / 2, 0],
+          rotationRad: [0, Math.PI / 2, 0],
+          grain: facadeGrain(params.facadeMaterialId, 'V', module.grainDirection),
+          edges: edgePreset('porte'),
+        })
+      );
+      break;
+    }
+
     default:
       break;
   }

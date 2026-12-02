@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import type { DisplayUnit, RoomUtilityKind, WallOpeningKind } from '@/types';
+import type {
+  DisplayUnit,
+  ModuleType,
+  RoomUtilityKind,
+  ScenePropType,
+  WallOpeningKind,
+} from '@/types';
 import {
   getDefaultStyleSettings,
   getRenderStylePreset,
@@ -33,6 +39,25 @@ export type ActiveTool =
   | `add_${WallOpeningKind}`
   | `add_${RoomUtilityKind}`;
 export type LeftPanelTab = 'catalogue' | 'electro' | 'materiaux' | 'atelier';
+export type PendingPlacement =
+  | {
+      kind: 'module';
+      type: ModuleType;
+      nameFr: string;
+      widthMm: number;
+      heightMm: number;
+      depthMm: number;
+      defaultYMm: number;
+    }
+  | {
+      kind: 'prop';
+      type: ScenePropType;
+      nameFr: string;
+      widthMm: number;
+      heightMm: number;
+      depthMm: number;
+      defaultYMm: number;
+    };
 
 export interface UIStoreState {
   viewMode: ViewMode;
@@ -75,6 +100,10 @@ export interface UIStoreState {
   rightPanelOpen: boolean;
   freePlacementMode: boolean;
   autoUtilitiesEnabled: boolean;
+  /** When true (default), clicking a catalog item lets the user click in 2D/3D to choose where to place it. */
+  clickToPlaceMode: boolean;
+  /** Active catalog item awaiting a click in 2D or 3D to be placed. */
+  pendingPlacement: PendingPlacement | null;
   /** Default clearance (mm) between floor appliances and adjacent cabinets (default 20 mm = 2 cm). */
   applianceCabinetGapMm: number;
   /** Saved camera angles for multi-view batch Blender rendering. */
@@ -153,6 +182,10 @@ export interface UIStoreState {
   toggleFreePlacementMode: () => void;
   setAutoUtilitiesEnabled: (enabled: boolean) => void;
   toggleAutoUtilitiesEnabled: () => void;
+  setClickToPlaceMode: (enabled: boolean) => void;
+  toggleClickToPlaceMode: () => void;
+  setPendingPlacement: (item: PendingPlacement | null) => void;
+  clearPendingPlacement: () => void;
   setApplianceCabinetGapMm: (gapMm: number) => void;
   addCyclesCameraView: (
     pose: {
@@ -228,6 +261,8 @@ export const useUIStore = create<UIStoreState>()((set) => ({
   rightPanelOpen: isInitialWideScreen,
   freePlacementMode: false,
   autoUtilitiesEnabled: true,
+  clickToPlaceMode: true,
+  pendingPlacement: null,
   applianceCabinetGapMm: 20,
   cyclesCameraViews: [],
   plan2dFilters: { base: true, upper: true, surfaces: true, props: true },
@@ -427,6 +462,18 @@ export const useUIStore = create<UIStoreState>()((set) => ({
   setAutoUtilitiesEnabled: (autoUtilitiesEnabled) => set({ autoUtilitiesEnabled }),
   toggleAutoUtilitiesEnabled: () =>
     set((s) => ({ autoUtilitiesEnabled: !s.autoUtilitiesEnabled })),
+  setClickToPlaceMode: (clickToPlaceMode) =>
+    set((s) => ({
+      clickToPlaceMode,
+      pendingPlacement: clickToPlaceMode ? s.pendingPlacement : null,
+    })),
+  toggleClickToPlaceMode: () =>
+    set((s) => ({
+      clickToPlaceMode: !s.clickToPlaceMode,
+      pendingPlacement: !s.clickToPlaceMode ? s.pendingPlacement : null,
+    })),
+  setPendingPlacement: (pendingPlacement) => set({ pendingPlacement }),
+  clearPendingPlacement: () => set({ pendingPlacement: null }),
   setApplianceCabinetGapMm: (gapMm) =>
     set({
       applianceCabinetGapMm: Number.isFinite(gapMm)

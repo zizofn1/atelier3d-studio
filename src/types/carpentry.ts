@@ -38,6 +38,7 @@ export type ModuleType =
   | 'plan_de_travail'
   | 'credence'
   | 'plinthe'
+  | 'separon'
   | 'meuble_vasque'
   | 'meuble_double_vasque'
   | 'armoire_miroir_led'

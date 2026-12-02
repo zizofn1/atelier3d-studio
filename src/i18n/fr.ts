@@ -194,6 +194,7 @@ export const FR = {
     plan_de_travail: 'Plan de travail continu',
     credence: 'Crédence',
     plinthe: 'Plinthe',
+    separon: 'Séparon / Joue latérale',
     meuble_vasque: 'Meuble vasque suspendu',
     meuble_double_vasque: 'Meuble double vasque',
     armoire_miroir_led: 'Armoire de toilette miroir LED',

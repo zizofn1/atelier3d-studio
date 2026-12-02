@@ -19,6 +19,7 @@ export function CatalogThumbnailSvg({ kind, type, size = 34 }: CatalogThumbnailS
       t === 'colonne_mixte_tiroirs_portes' ||
       t === 'meuble_vitrine' ||
       t === 'colonne_sdb' ||
+      t === 'separon' ||
       t === 'meuble_buanderie' ||
       t === 'dressing_penderie' ||
       t === 'dressing_etagere' ||
@@ -42,8 +43,8 @@ export function CatalogThumbnailSvg({ kind, type, size = 34 }: CatalogThumbnailS
 
     const topY = isTall ? 7 : isFlat ? 26 : isLow ? 22 : isWallUpper ? 14 : 16;
     const botY = isTall ? 57 : isFlat ? 36 : isLow ? 50 : isWallUpper ? 46 : 54;
-    const leftX = t === 'colonne_sdb' ? 20 : 12;
-    const rightX = t === 'colonne_sdb' ? 44 : 52;
+    const leftX = t === 'separon' ? 28 : t === 'colonne_sdb' ? 20 : 12;
+    const rightX = t === 'separon' ? 36 : t === 'colonne_sdb' ? 44 : 52;
     const midX = (leftX + rightX) / 2;
     const depthShiftX = 8;
     const depthShiftY = 6;

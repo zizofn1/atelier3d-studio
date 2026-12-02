@@ -39,6 +39,11 @@ import { evaluateFrameAt } from '@/engine/video';
 import { FR } from '@/i18n/fr';
 import { getDeviceQualityProfile } from '@/utils/deviceProfile';
 import {
+  computePendingPlacementPose,
+  placePendingItemAtPoint,
+  type GhostPreviewPose,
+} from '@/utils/placeCatalogItem';
+import {
   applyGlobalMaterialTuning,
   refreshAllTexturesAfterContextRestore,
   setEdgeLinesOpacity,
@@ -893,6 +898,9 @@ function SceneContent({ cameraZones, targetFov, onContextLostChange }: SceneCont
         })}
       </group>
 
+      {/* Click-to-Place 3D Ghost Preview & Floor Click Receiver */}
+      <PlacementGhost3D />
+
       <WalkthroughControls
         cameraMode={cameraMode}
         presentationMode={presentationMode}
@@ -908,6 +916,58 @@ function SceneContent({ cameraZones, targetFov, onContextLostChange }: SceneCont
         isDragging3D={isDragging3D}
       />
     </>
+  );
+}
+
+function PlacementGhost3D() {
+  const pendingPlacement = useUIStore((s) => s.pendingPlacement);
+  const [ghost, setGhost] = useState<GhostPreviewPose | null>(null);
+
+  if (!pendingPlacement) return null;
+
+  return (
+    <group>
+      {/* Invisible floor plane to capture pointer hover & click anywhere in the room */}
+      <mesh
+        position={[0, 0.002, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        onPointerMove={(e) => {
+          e.stopPropagation();
+          setGhost(computePendingPlacementPose(pendingPlacement, e.point.x * 1000, e.point.z * 1000));
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          placePendingItemAtPoint(e.point.x * 1000, e.point.z * 1000, e.shiftKey);
+          if (!e.shiftKey) setGhost(null);
+        }}
+      >
+        <planeGeometry args={[60, 60]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+
+      {ghost && (
+        <mesh
+          position={[
+            ghost.xMm * 0.001,
+            (ghost.yMm + ghost.heightMm / 2) * 0.001,
+            ghost.zMm * 0.001,
+          ]}
+          rotation={[0, ghost.rotationYRad, 0]}
+        >
+          <boxGeometry
+            args={[ghost.widthMm * 0.001, ghost.heightMm * 0.001, ghost.depthMm * 0.001]}
+          />
+          <meshStandardMaterial
+            color="#f59e0b"
+            emissive="#f59e0b"
+            emissiveIntensity={0.45}
+            transparent
+            opacity={0.42}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
+    </group>
   );
 }
 

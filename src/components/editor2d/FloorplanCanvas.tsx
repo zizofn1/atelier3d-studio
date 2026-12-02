@@ -27,6 +27,11 @@ import {
   type ModuleAutoFitSolution,
 } from '@/engine/geometry';
 import { FR } from '@/i18n/fr';
+import {
+  computePendingPlacementPose,
+  placePendingItemAtPoint,
+  type GhostPreviewPose,
+} from '@/utils/placeCatalogItem';
 import { selectCollisionModuleIds, selectProjectCollisions } from '@/store/selectors';
 import { pauseHistory, resumeHistory, useProjectStore } from '@/store/useProjectStore';
 import { useUIStore } from '@/store/useUIStore';
@@ -80,6 +85,9 @@ export function FloorplanCanvas() {
   const toggleShowCeilingSpots2D = useUIStore((s) => s.toggleShowCeilingSpots2D);
   const userOrientedIds = useUIStore((s) => s.userOrientedIds);
   const markUserOriented = useUIStore((s) => s.markUserOriented);
+  const pendingPlacement = useUIStore((s) => s.pendingPlacement);
+  const clearPendingPlacement = useUIStore((s) => s.clearPendingPlacement);
+  const [pendingGhost, setPendingGhost] = useState<GhostPreviewPose | null>(null);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   // Multi-touch registry for iPad/mobile two-finger pan & pinch-to-zoom
@@ -647,9 +655,22 @@ export function FloorplanCanvas() {
       return;
     }
 
+    if (e.button === 2 && pendingPlacement) {
+      e.preventDefault();
+      clearPendingPlacement();
+      setPendingGhost(null);
+      return;
+    }
+
     if (e.button !== 0) return;
 
     const worldPt = clientToWorldMm(e.clientX, e.clientY);
+
+    if (pendingPlacement) {
+      placePendingItemAtPoint(worldPt[0], worldPt[1], e.shiftKey);
+      if (!e.shiftKey) setPendingGhost(null);
+      return;
+    }
 
     if (activeTool === 'draw_wall') {
       if (!draftWall) {
@@ -773,6 +794,11 @@ export function FloorplanCanvas() {
     }
 
     const worldPt = clientToWorldMm(e.clientX, e.clientY);
+
+    if (pendingPlacement && !drag) {
+      setPendingGhost(computePendingPlacementPose(pendingPlacement, worldPt[0], worldPt[1]));
+      return;
+    }
 
     if (activeTool === 'draw_wall' && draftWall) {
       const { point, isOrtho } = snapPointMm(worldPt, draftWall.start, e.shiftKey);
@@ -2155,6 +2181,40 @@ export function FloorplanCanvas() {
               </g>
             );
           })}
+
+          {/* Live ghost preview for Click-to-Place catalog item */}
+          {pendingPlacement && pendingGhost && (() => {
+            const ghostCorners = getModuleCorners2D({
+              xMm: pendingGhost.xMm,
+              zMm: pendingGhost.zMm,
+              widthMm: pendingGhost.widthMm,
+              depthMm: pendingGhost.depthMm,
+              rotationYRad: pendingGhost.rotationYRad,
+            });
+            const pts = ghostCorners.map((c) => `${c.x},${c.z}`).join(' ');
+            return (
+              <g pointerEvents="none" data-testid="plan2d-placement-ghost">
+                <polygon
+                  points={pts}
+                  fill="rgba(245, 158, 11, 0.28)"
+                  stroke="#f59e0b"
+                  strokeWidth={22}
+                  strokeDasharray="45 25"
+                />
+                <text
+                  x={pendingGhost.xMm}
+                  y={pendingGhost.zMm}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill="#fef3c7"
+                  fontSize={72}
+                  fontWeight={700}
+                >
+                  {pendingPlacement.nameFr}
+                </text>
+              </g>
+            );
+          })()}
 
           {/* Ceiling Spotlights (draggable & Shift/Ctrl multi-selectable in 2D Plan) */}
           {showCeilingSpots2D &&

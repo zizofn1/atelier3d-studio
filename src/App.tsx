@@ -193,6 +193,12 @@ export function App() {
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
 
+      if (e.key === 'Escape' && useUIStore.getState().pendingPlacement) {
+        e.preventDefault();
+        useUIStore.getState().clearPendingPlacement();
+        return;
+      }
+
       if (mod && key === 'k') {
         e.preventDefault();
         toggleCommandPalette();
